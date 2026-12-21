@@ -498,6 +498,11 @@ def patch_provider_diagnostic(jar_path):
 
     Первая версия патча вставляла печать перед финальным athrow — такой класс
     даунгрейдер GTNHLib при теневом копировании jar терял (CNFE в рантайме).
+    Вторая версия падала с VerifyError: расширение catch до Throwable меняет
+    тип на входе обработчика, а StackMapTable-фрейм на handler_pc продолжал
+    ссылаться на ReflectiveOperationException («Stack map does not match the
+    one at exception handler 29»). Поэтому патч дополнительно переписывает
+    cp-индекс стекового элемента фрейма обработчика на Throwable.
     """
     patched_classes = 0
     with zipfile.ZipFile(jar_path) as zin:
@@ -542,6 +547,76 @@ def patch_provider_diagnostic(jar_path):
             handler_pc = struct.unpack(">H", data[exc_type_off - 2:exc_type_off])[0]
             if handler_pc + 1 >= code_len or code[handler_pc] != 0x4C:
                 # ждём astore_1 в начале обработчика; иначе не трогаем класс
+                continue
+            # StackMapTable: найти cp-индекс стекового элемента фрейма на
+            # handler_pc — после расширения catch он должен указывать на
+            # Throwable, иначе верификатор отклонит класс (VerifyError).
+            # Фреймов после handler_pc быть не должно: вставка сдвинет их bci.
+            frame_cp_off = None
+            frames_after = False
+            exc_len_off = code_start + code_len
+            etlen = struct.unpack(">H", data[exc_len_off:exc_len_off + 2])[0]
+            sub_off = exc_len_off + 2 + 8 * etlen
+            sacnt = struct.unpack(">H", data[sub_off:sub_off + 2])[0]
+            p = sub_off + 2
+            smt_body = None
+            for _ in range(sacnt):
+                an, al = struct.unpack(">HI", data[p:p + 6])
+                p += 6
+                if utf8_of(an) == b"StackMapTable":
+                    smt_body = p
+                    break
+                p += al
+            if smt_body is not None:
+                def vti_len(pos):
+                    return 3 if data[pos] in (7, 8) else 1
+
+                nframes = struct.unpack(">H", data[smt_body:smt_body + 2])[0]
+                q = smt_body + 2
+                bci = -1
+                for _ in range(nframes):
+                    ft = data[q]
+                    q += 1
+                    stack_pos, nstack = None, 0
+                    if ft < 64:
+                        delta = ft
+                    elif ft < 128:
+                        delta = ft - 64
+                        stack_pos, nstack = q, 1
+                        q += vti_len(q)
+                    elif ft == 247:
+                        delta = struct.unpack(">H", data[q:q + 2])[0]
+                        q += 2
+                        stack_pos, nstack = q, 1
+                        q += vti_len(q)
+                    elif ft < 251:
+                        delta = ft - 248
+                        q += 2
+                    elif ft == 251:
+                        delta = struct.unpack(">H", data[q:q + 2])[0]
+                        q += 4
+                    elif ft < 255:
+                        delta = ft - 251
+                        for _ in range(ft - 251):
+                            q += vti_len(q)
+                    else:  # 255: full_frame
+                        delta = struct.unpack(">H", data[q:q + 2])[0]
+                        q += 2
+                        nloc = struct.unpack(">H", data[q:q + 2])[0]
+                        q += 2
+                        for _ in range(nloc):
+                            q += vti_len(q)
+                        nstack = struct.unpack(">H", data[q:q + 2])[0]
+                        q += 2
+                        stack_pos = q
+                        for _ in range(nstack):
+                            q += vti_len(q)
+                    bci = delta if bci < 0 else bci + 1 + delta
+                    if bci == handler_pc and stack_pos is not None and nstack == 1 and data[stack_pos] == 7:
+                        frame_cp_off = stack_pos + 1
+                    elif bci > handler_pc:
+                        frames_after = True
+            if frame_cp_off is None or frames_after:
                 continue
 
             appended = bytearray()
@@ -604,8 +679,10 @@ def patch_provider_diagnostic(jar_path):
             insert += b"\xb6" + struct.pack(">H", pst_method)         # printStackTrace(PrintStream)
 
             buf = bytearray(data)
-            # 1) catch_type -> Throwable (расширяем перехват)
+            # 1) catch_type -> Throwable (расширяем перехват) и фрейм
+            #    StackMapTable на handler_pc -> Throwable (иначе VerifyError)
             buf[exc_type_off:exc_type_off + 2] = struct.pack(">H", throwable_idx)
+            buf[frame_cp_off:frame_cp_off + 2] = struct.pack(">H", throwable_idx)
             # 2) длины Code attr и code_length += len(insert)
             al = struct.unpack(">I", bytes(buf[attr_len_off:attr_len_off + 4]))[0]
             buf[attr_len_off:attr_len_off + 4] = struct.pack(">I", al + len(insert))
