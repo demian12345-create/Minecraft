@@ -788,7 +788,14 @@ def patch_curvypipes_native_loader(jar_path):
     (ARCH="aarch64", IS_WINDOWS=false — их читает Mod.class), ресурс тот же,
     но извлечение — в java.io.tmpdir (приватный кэш FCL под /data/data/...,
     линкеру разрешён), и System.load уже оттуда. Тело прямолинейное.
-    Возвращает 1, если класс изменён. Идемпотентна.
+
+    Плюс: сам NativeLoader-aarch64.so в jar — glibc-сборка (DT_NEEDED
+    libc.so.6): Bionic её не загрузит никогда (лог 7fbsQAY: dlopen из
+    tmpdir прошёл, но 'library "libc.so.6" not found'). Подменяем запись
+    jar на android/native/NativeLoader-aarch64.so (пересобранный шим с
+    той же семантикой, DT_NEEDED libc.so; исходник — android/native/shim.c).
+    Признак glibc-записи — строка "libc.so.6" в её байтах.
+    Возвращает 1, если что-то изменено. Идемпотентна.
     """
     TARGET = "cyb0124/NativeLoader.class"
     NL = "cyb0124/NativeLoader"
@@ -904,17 +911,33 @@ def patch_curvypipes_native_loader(jar_path):
             inv(0xB8, mr_specs[6]),                             # System.load
             b"\xb1",                                            # return
         ])
+        # glibc-.so внутри jar подменяем на Android-сборку (см. докстринг)
+        so_name = "NativeLoader-aarch64.so"
+        so_new = None
+        if so_name in zin.namelist() and b"libc.so.6" in zin.read(so_name):
+            asset = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "native", so_name)
+            if os.path.exists(asset):
+                with open(asset, "rb") as fh:
+                    so_new = fh.read()
         edit = _code_attr_edit(attr, body, 8)
-        if data[edit[0]:edit[1]] == edit[2]:
+        if data[edit[0]:edit[1]] == edit[2] and so_new is None:
             return 0
-        buf = bytearray(data)
-        buf[edit[0]:edit[1]] = edit[2]
-        data = bytes(buf)
+        if data[edit[0]:edit[1]] != edit[2]:
+            buf = bytearray(data)
+            buf[edit[0]:edit[1]] = edit[2]
+            data = bytes(buf)
         infos = zin.infolist()
         tmp_path = jar_path + ".tmp-curvy"
         with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
             for info in infos:
-                zout.writestr(info, data if info.filename == TARGET else zin.read(info.filename))
+                if info.filename == TARGET:
+                    payload = data
+                elif so_new is not None and info.filename == so_name:
+                    payload = so_new
+                else:
+                    payload = zin.read(info.filename)
+                zout.writestr(info, payload)
     os.replace(tmp_path, jar_path)
     return 1
 
