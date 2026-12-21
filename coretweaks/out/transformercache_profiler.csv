@@ -1,0 +1,5 @@
+transformer,runs,misses
+cpw.mods.fml.common.asm.transformers.SideTransformer,32040,21
+net.minecraftforge.classloading.FluidIdTransformer,32036,43
+cpw.mods.fml.common.asm.transformers.DeobfuscationTransformer,31749,628
+cpw.mods.fml.common.asm.transformers.TerminalTransformer,29172,44

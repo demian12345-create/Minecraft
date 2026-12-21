@@ -5,3 +5,6 @@ screenshots/
 .cache/ 
 profile.json 
 *.log
+backups/ 
+XaeroWaypoints_BACKUP* 
+usernamecache.json

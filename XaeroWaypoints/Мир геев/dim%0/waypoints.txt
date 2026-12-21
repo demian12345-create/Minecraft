@@ -1,0 +1,6 @@
+#
+#waypoint:name:initials:x:y:z:color:disabled:type:set:rotate_on_tp:tp_yaw:global
+#
+waypoint:кран:К:146:69:-423:0:false:0:gui.xaero_default:false:0:false
+waypoint:фонарь:Ф:109:70:-174:13:false:0:gui.xaero_default:false:0:false
+waypoint:gui.xaero_deathpoint:D:14:61:188:0:false:1:gui.xaero_default:false:0:true

@@ -1,0 +1,5 @@
+#Wed Jun 03 20:15:18 MDT 2026
+LIGHT_NI=0.05
+shadowDistance=512.0
+shadowMapResolution=3072
+AMBIENT_NI=0.10
