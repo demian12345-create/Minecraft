@@ -90,6 +90,12 @@ backend выбирается OpenGL (LWJGL2)), но всплывал следу�
 `Sys.is64Bit()` в `celeritas/lwjgl/lwjgl2/memory/Pointer.class` на `iconst_1` (на arm64 всегда true).
 Если собираешь вручную из сырого жара — тот же патч надо применить самому, иначе игра будет
 падать на этом месте, что бы ты ни крутил в конфигах.
+Проверка на устройстве (лог 22:47) показала, что одного Sys-патча мало: `GLContext.getCapabilities()`
+в `LWJGL2Service.create()` тоже бьётся в заглушку `org.lwjgl.opengl.GLContext` — трансформер lwjgl3ify
+не переписывает классы самого Celeritas (Angelica даунгрейдится JVM Downgrader-ом мимо его пайплайна),
+а настоящий `org.lwjglx.opengl.GLContext` null никогда не возвращает. Сборщик теперь заодно
+перевязывает `GLContext`/`ContextCapabilities` на lwjglx-варианты в классах
+`org/taumc/celeritas/lwjgl/lwjgl2/` (LWJGL2Service, LWJGL2DebugSupport).
 Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
    не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 

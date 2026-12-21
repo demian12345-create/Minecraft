@@ -302,6 +302,113 @@ def patch_angelica_sys_stub(jar_path):
     return patched
 
 
+def _rewrite_class_utf8(data, replacements):
+    """Переписывает Utf8-записи constant pool по подстрокам; возвращает (bytes, n) или (None, 0)."""
+    if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+        return None, 0
+    o = 8
+    cnt = struct.unpack(">H", data[o:o + 2])[0]
+    o += 2
+    entries = []  # (raw_bytes, modified_bytes_or_None)
+    total = 0
+    i = 1
+    while i < cnt:
+        start = o
+        tag = data[o]
+        o += 1
+        if tag == 1:
+            ln = struct.unpack(">H", data[o:o + 2])[0]
+            o += 2
+            raw_text = data[o:o + ln]
+            o += ln
+            text = raw_text.decode("latin-1")
+            new_text = text
+            for old, new in replacements:
+                c = new_text.count(old)
+                if c:
+                    new_text = new_text.replace(old, new)
+                    total += c
+            if new_text != text:
+                nb = new_text.encode("latin-1")
+                entries.append(b"\x01" + struct.pack(">H", len(nb)) + nb)
+            else:
+                entries.append(data[start:o])
+        elif tag in (7, 8, 16, 19, 20):
+            o += 2
+            entries.append(data[start:o])
+        elif tag in (9, 10, 11, 12, 17, 18):
+            o += 4
+            entries.append(data[start:o])
+        elif tag == 15:
+            o += 3
+            entries.append(data[start:o])
+        elif tag in (3, 4):
+            o += 4
+            entries.append(data[start:o])
+        elif tag in (5, 6):
+            o += 8
+            entries.append(data[start:o])
+            entries.append(b"")  # вторая ячейка long/double
+            i += 1
+        else:
+            return None, 0
+        i += 1
+    if total == 0:
+        return None, 0
+    out = bytearray()
+    out += data[:8]
+    out += struct.pack(">H", cnt)
+    for e in entries:
+        out += e
+    out += data[o:]
+    return bytes(out), total
+
+
+GLCONTEXT_REBIND = [
+    ("org/lwjgl/opengl/GLContext", "org/lwjglx/opengl/GLContext"),
+    ("org/lwjgl/opengl/ContextCapabilities", "org/lwjglx/opengl/ContextCapabilities"),
+]
+
+
+def patch_celeritas_glcontext_binding(jar_path):
+    """Перевязывает GLContext/ContextCapabilities в Celeritas LWJGL2-классах на lwjglx.
+
+    lwjgl3ify переписывает org.lwjgl.* -> org.lwjglx.* только в классах, до которых
+    доходит его трансформер; классы самого Celeritas он не трогает (Angelica даунгрейдится
+    JVM Downgrader-ом мимо RFB-пайплайна), поэтому вызов GLContext.getCapabilities() в
+    LWJGL2Service.create() бьётся в сгенерированную заглушку org.lwjgl.opengl.GLContext
+    из lwjgl-lwjglx.jar и бросает UnsupportedOperationException — инициализация
+    LWJGLServiceProvider умирает с ExceptionInInitializerError (где-то глушится,
+    в логе виден только итоговый NoClassDefFoundError в ShaderLoader.useLegacyGlsl).
+    Настоящий org.lwjglx.opengl.GLContext никогда не возвращает null.
+    Замена только для классов org/taumc/celeritas/lwjgl/lwjgl2/: GLSMRedirector
+    GLContext не перехватывает, а уже перемапленные lwjgl3ify классы патч не трогает
+    (строка org/lwjglx/... не матчится). Возвращает число изменённых классов.
+    """
+    changed_classes = 0
+    with zipfile.ZipFile(jar_path) as zin:
+        infos = zin.infolist()
+        changed = {}
+        for info in infos:
+            if "org/taumc/celeritas/lwjgl/lwjgl2/" not in info.filename or not info.filename.endswith(".class"):
+                continue
+            data = zin.read(info.filename)
+            if b"org/lwjgl/opengl/GLContext" not in data and b"org/lwjgl/opengl/ContextCapabilities" not in data:
+                continue
+            new_data, n = _rewrite_class_utf8(data, GLCONTEXT_REBIND)
+            if new_data is not None:
+                changed[info.filename] = new_data
+                changed_classes += 1
+        if not changed:
+            return 0
+        tmp_path = jar_path + ".tmp-rebound"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
+    os.replace(tmp_path, jar_path)
+    return changed_classes
+
+
 # ---------------------------------------------------------------------- main
 
 def detect_pack_version():
@@ -380,9 +487,11 @@ def main():
         if name.startswith("GTNH_angelica"):
             try:
                 n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
-                note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов)")
+                n_bind = patch_celeritas_glcontext_binding(os.path.join(mods_dst, name))
+                note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов); "
+                     f"GLContext перепривязан на lwjglx в Celeritas-классах ({n_bind})")
             except Exception as e:
-                skipped.append(f"Angelica Sys.is64Bit-патч НЕ применён ({e}) — запуск умрёт на LWJGLServiceProvider")
+                skipped.append(f"Angelica lwjglx-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
     note(f"mods: скопировано jar — {n_mods}")
 
     # --- 2. config -----------------------------------------------------------
