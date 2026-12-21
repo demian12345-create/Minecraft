@@ -78,6 +78,13 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    ДРУГОЕ поле, туда `-D...` попадать нельзя (в логе окажется `Minecraft argument:` после `--height` и просто
    проигнорируется — проверено логом Tecno 21:52, краш был тот же). Если вписал не туда — сотри из
    «Аргументы лаунчера» и впиши в «JVM аргументы».
+   С этим аргументом круг рвётся (проверено: лог стал короче, GLSM инициализируется), но всплывает
+   следующий слой: `NoClassDefFoundError: Could not initialize class LWJGLServiceProvider` в
+   `ShaderLoader.useLegacyGlsl` — `LWJGL2Service.create()` требует текущий GL-контекст, а класс успели
+   "отравить" раньше, до контекста. Подозреваемый — отдельный поток BetterLoadingScreen с shared
+   контекстом (в его же конфиге написано: на Android shared context нет). Лечение: в
+   `config/Betterloadingscreen/betterloadingscreen.cfg` поставь `B:threadedRendering=false`
+   (в телефонной сборке сборщик это уже делает; сплеш тогда рисуется на главном потоке при смене прогресса).
    Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
    не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 

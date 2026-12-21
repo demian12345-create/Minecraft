@@ -329,6 +329,12 @@ def main():
         mod_patches += [("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
                         ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=16")]
     patch_text_file(os.path.join(cfg_dst, "angelica-modules.cfg"), mod_patches)
+    # BetterLoadingScreen: threadedRendering рендерит сплеш в отдельном потоке с shared
+    # GL-контекстом — сам конфиг мода предупреждает, что на Android shared context нет.
+    # Именно этот поток первым трогает LWJGLServiceProvider до создания контекста на
+    # Client thread (лог Tecno 22:10: NoClassDefFoundError на LWJGL2Service.create()).
+    patch_text_file(os.path.join(cfg_dst, "Betterloadingscreen", "betterloadingscreen.cfg"),
+                    [("B:threadedRendering=true", "B:threadedRendering=false")])
     # DynamicSurroundings (jar остаётся — серверный handshake не страдает, режем только эффекты):
     # частицы дождя, каналы звука и дальность спец-эффектов — чистый расход CPU/аудио-потоков.
     ds_base = [("I:\"Particle Count Base\"=100", "I:\"Particle Count Base\"=30"),
@@ -432,6 +438,7 @@ def main():
    Tailscale должен быть включён до запуска игры.
 5) Настройки ВЕРСИИ (не глобальные!): OpenGL Implementation -> MobileGlues (GL4ES/Krypton не подходят — Angelica нужен GL 3.3 core; в логе должно быть Renderer: MobileGlues).
    Обязательно: строка «JVM аргументы» (не «Аргументы лаунчера» строкой выше — это другое поле!) -> впиши -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — иначе StackOverflow в GLSMBuffers.glFenceSync при запуске. В логе должно быть Java argument:, не Minecraft argument:.
+   И в config/Betterloadingscreen/betterloadingscreen.cfg: B:threadedRendering=false (в сборке уже так; на Android shared GL-контекст не поддерживается — иначе NoClassDefFoundError на LWJGLServiceProvider).
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}
