@@ -9,7 +9,7 @@
 |---|---|---|
 | OpenComputers (GTNH) | есть `libjnlua52/53/54-linux-aarch64.so` | ✅ заработает |
 | e4mc-retro | есть `lib...quiche_linux_aarch_64.so` | ✅ (нужен только хосту) |
-| Curvy Pipes | есть `NativeLoader-aarch64.so` | ✅ |
+| Curvy Pipes | есть `NativeLoader-aarch64.so` | ✅ (с телефонным патчем: `NativeLoader` извлекает `.so` в `java.io.tmpdir` вместо `./natives` — Android запрещает dlopen с внешней памяти, `UnsatisfiedLinkError` ронял загрузку в PREINIT, лог KuWGBSK) |
 | GuideNH (JNA) | есть `linux-aarch64/libjnidispatch.so` | ✅ |
 | MineMoticon | есть `natives/linux-arm64/libfreetype-jni.so` | ✅ |
 | CraftPresence | junixsocket: только amd64-Linux + aarch64-Mac | ❌ **выключен в телефонной сборке** (Discord RPC на телефоне не нужен) |

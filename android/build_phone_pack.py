@@ -723,6 +723,195 @@ def _code_attr_edit(attr, new_code, max_stack):
 _CAPS_FALSE_FIELDS = {("GL_ARB_direct_state_access", "Z"), ("OpenGL45", "Z")}
 
 
+def _cp_ensure_strings(data, values):
+    """Гарантирует String-константы values в CP класса; возвращает (data, {value: index})."""
+    cnt, entries, cp_end = _cp_parse(data)
+
+    def u8(i):
+        e = entries.get(i)
+        return e[3] if e and e[0] == 1 else None
+
+    utf8_map, str_map = {}, {}
+    for idx, (tag, s, e, p) in entries.items():
+        if tag == 1:
+            utf8_map.setdefault(p, idx)
+        elif tag == 8:
+            str_map.setdefault(u8(p), idx)
+    raw = []
+    next_idx = cnt
+
+    def add(entry):
+        nonlocal next_idx
+        raw.append(entry)
+        i = next_idx
+        next_idx += 1
+        return i
+
+    def ensure_utf8(s):
+        b = s.encode("utf-8")
+        if b in utf8_map:
+            return utf8_map[b]
+        i = add(b"\x01" + struct.pack(">H", len(b)) + b)
+        utf8_map[b] = i
+        return i
+
+    result = {}
+    for v in values:
+        b = v.encode("utf-8")
+        if b in str_map:
+            result[v] = str_map[b]
+            continue
+        i = add(b"\x08" + struct.pack(">H", ensure_utf8(v)))
+        str_map[b] = i
+        result[v] = i
+    if not raw:
+        return data, result
+    out = bytearray(data)
+    out[cp_end:cp_end] = b"".join(raw)
+    out[8:10] = struct.pack(">H", next_idx)
+    return bytes(out), result
+
+
+def patch_curvypipes_native_loader(jar_path):
+    """Curvy Pipes на телефоне: собственный NativeLoader извлекает
+    NativeLoader-aarch64.so в ./natives (каталог версии на внешней памяти)
+    и грузит его через System.load. Android-линкер запрещает dlopen из
+    /storage/emulated/0 для неймспейса приложения (permitted_paths не
+    включает внешнее хранилище) -> UnsatisfiedLinkError -> FML fatal на
+    переходе CONSTRUCTING->PREINITIALIZATION (лог KuWGBSK).
+
+    Переписываем <clinit> cyb0124/NativeLoader: статик-поля те же
+    (ARCH="aarch64", IS_WINDOWS=false — их читает Mod.class), ресурс тот же,
+    но извлечение — в java.io.tmpdir (приватный кэш FCL под /data/data/...,
+    линкеру разрешён), и System.load уже оттуда. Тело прямолинейное.
+    Возвращает 1, если класс изменён. Идемпотентна.
+    """
+    TARGET = "cyb0124/NativeLoader.class"
+    NL = "cyb0124/NativeLoader"
+    with zipfile.ZipFile(jar_path) as zin:
+        if TARGET not in zin.namelist():
+            return 0
+        data = zin.read(TARGET)
+        if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+            return 0
+        data, strs = _cp_ensure_strings(data, ["java.io.tmpdir", "NativeLoader-aarch64.so",
+                                               "/NativeLoader-aarch64.so", "aarch64"])
+        mr_specs = [
+            ("java/lang/System", "getProperty", "(Ljava/lang/String;)Ljava/lang/String;"),
+            ("java/nio/file/Paths", "get", "(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;"),
+            ("java/lang/Class", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
+            ("org/apache/commons/io/IOUtils", "toByteArray", "(Ljava/io/InputStream;)[B"),
+            ("java/nio/file/Files", "write", "(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;"),
+            ("java/io/InputStream", "close", "()V"),
+            ("java/nio/file/Path", "toString", "()Ljava/lang/String;"),
+            ("java/lang/System", "load", "(Ljava/lang/String;)V"),
+        ]
+        data, mr = _cp_ensure_methodrefs(data, mr_specs)
+        entries, attrs = _class_code_attrs(data)
+
+        def u8s(i):
+            e = entries.get(i)
+            return e[3].decode("utf-8", "replace") if e and e[0] == 1 else None
+
+        def cname(i):
+            e = entries.get(i)
+            return u8s(e[3]) if e and e[0] == 7 else None
+
+        def find_spec(tag, owner, name, desc):
+            for idx, (t, s, e2, p) in entries.items():
+                if t != tag:
+                    continue
+                if tag == 7:
+                    if cname(idx) == owner:
+                        return idx
+                elif tag == 9:
+                    nt = entries.get(p[1])
+                    if cname(p[0]) == owner and nt and nt[0] == 12 \
+                            and u8s(nt[3][0]) == name and u8s(nt[3][1]) == desc:
+                        return idx
+            return None
+
+        fr_arch = find_spec(9, NL, "ARCH", "Ljava/lang/String;")
+        fr_win = find_spec(9, NL, "IS_WINDOWS", "Z")
+        fr_create = find_spec(9, "java/nio/file/StandardOpenOption", "CREATE", "Ljava/nio/file/StandardOpenOption;")
+        fr_trunc = find_spec(9, "java/nio/file/StandardOpenOption", "TRUNCATE_EXISTING", "Ljava/nio/file/StandardOpenOption;")
+        cl_str = find_spec(7, "java/lang/String", None, None)
+        cl_opt = find_spec(7, "java/nio/file/OpenOption", None, None)
+        cl_nl = find_spec(7, NL, None, None)
+        if None in (fr_arch, fr_win, fr_create, fr_trunc, cl_str, cl_opt, cl_nl):
+            return 0
+        attr = None
+        for a in attrs:
+            if a[0] == "<clinit>" and a[1] == "()V":
+                attr = a
+                break
+        if attr is None:
+            return 0
+
+        def ldcw(idx):
+            return b"\x13" + struct.pack(">H", idx)
+
+        def inv(op, spec):
+            return bytes([op]) + struct.pack(">H", mr[spec])
+
+        body = b"".join([
+            b"\x03",                                            # iconst_0
+            b"\xb3" + struct.pack(">H", fr_win),                # putstatic IS_WINDOWS
+            ldcw(strs["aarch64"]),
+            b"\xb3" + struct.pack(">H", fr_arch),               # putstatic ARCH
+            ldcw(strs["java.io.tmpdir"]),
+            inv(0xB8, mr_specs[0]),                             # System.getProperty
+            b"\x4b",                                            # astore_0 (tmpdir)
+            b"\x2a",                                            # aload_0
+            b"\x04",                                            # iconst_1
+            b"\xbd" + struct.pack(">H", cl_str),                # anewarray String
+            b"\x59",                                            # dup
+            b"\x03",                                            # iconst_0
+            ldcw(strs["NativeLoader-aarch64.so"]),
+            b"\x53",                                            # aastore
+            inv(0xB8, mr_specs[1]),                             # Paths.get
+            b"\x4c",                                            # astore_1 (path)
+            ldcw(cl_nl),                                        # NativeLoader.class
+            ldcw(strs["/NativeLoader-aarch64.so"]),
+            inv(0xB6, mr_specs[2]),                             # getResourceAsStream
+            b"\x4d",                                            # astore_2 (stream)
+            b"\x2c",                                            # aload_2
+            inv(0xB8, mr_specs[3]),                             # IOUtils.toByteArray
+            b"\x4e",                                            # astore_3 (bytes)
+            b"\x2b",                                            # aload_1
+            b"\x2d",                                            # aload_3
+            b"\x05",                                            # iconst_2
+            b"\xbd" + struct.pack(">H", cl_opt),                # anewarray OpenOption
+            b"\x59\x03",                                        # dup; iconst_0
+            b"\xb2" + struct.pack(">H", fr_create),             # getstatic CREATE
+            b"\x53",                                            # aastore
+            b"\x59\x04",                                        # dup; iconst_1
+            b"\xb2" + struct.pack(">H", fr_trunc),              # getstatic TRUNCATE_EXISTING
+            b"\x53",                                            # aastore
+            inv(0xB8, mr_specs[4]),                             # Files.write
+            b"\x57",                                            # pop
+            b"\x2c",                                            # aload_2
+            inv(0xB6, mr_specs[5]),                             # InputStream.close
+            b"\x2b",                                            # aload_1
+            inv(0xB6, mr_specs[6]),                             # Path.toString
+            inv(0xB8, mr_specs[7]),                             # System.load
+            b"\xb1",                                            # return
+        ])
+        edit = _code_attr_edit(attr, body, 8)
+        if data[edit[0]:edit[1]] == edit[2]:
+            return 0
+        buf = bytearray(data)
+        buf[edit[0]:edit[1]] = edit[2]
+        data = bytes(buf)
+        infos = zin.infolist()
+        tmp_path = jar_path + ".tmp-curvy"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, data if info.filename == TARGET else zin.read(info.filename))
+    os.replace(tmp_path, jar_path)
+    return 1
+
+
 def patch_lwjgl2_lwjgl3_compat(jar_path):
     """Совместимость LWJGL2-пути Angelica (LWJGL2Service + Lwjgl2GLRenderBackend)
     с LWJGL3-классами, которые реально лежат в рантайме FCL (org.lwjgl.*).
@@ -1354,6 +1543,14 @@ def main():
                      f"диагностика провайдера NTNH-DIAG ({n_diag})")
             except Exception as e:
                 skipped.append(f"Angelica-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
+        if name.startswith("curvy_pipes"):
+            try:
+                n_curvy = patch_curvypipes_native_loader(os.path.join(mods_dst, name))
+                note(f"Curvy Pipes {name}: NativeLoader перенесён в java.io.tmpdir ({n_curvy}) — "
+                     f"иначе Android запрещает dlopen .so из ./natives на внешней памяти "
+                     f"(UnsatisfiedLinkError, FML fatal в PREINIT)")
+            except Exception as e:
+                skipped.append(f"Curvy Pipes патч НЕ применён ({e})")
     note(f"mods: скопировано jar — {n_mods}")
 
     # --- 2. config -----------------------------------------------------------
