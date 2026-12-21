@@ -893,7 +893,7 @@ def patch_curvypipes_native_loader(jar_path):
             b"\x2c",                                            # aload_2
             inv(0xB6, mr_specs[5]),                             # InputStream.close
             b"\x2b",                                            # aload_1
-            inv(0xB6, mr_specs[6]),                             # Path.toString
+            b"\xb9" + struct.pack(">H", mr[mr_specs[6]]) + b"\x00\x00",  # invokeinterface Path.toString (интерфейс!)
             inv(0xB8, mr_specs[7]),                             # System.load
             b"\xb1",                                            # return
         ])
