@@ -99,11 +99,13 @@ backend выбирается OpenGL (LWJGL2)), но всплывал следу�
 (логи 23:33/23:40) показала: этого мало — `<clinit>` у `LWJGL2Service` падал на отсутствующем в рантайме
 FCL классе `org.lwjgl.opengl.KHRDebugCallback$Handler` (в lwjqlx-совместимости FCL такого вложенного
 типа нет ни под каким именем; проверено по составу `app_runtime/lwjgl/3.3.3` из репозитория
-FoldCraftLauncher). Сборщик теперь: (1) перепривязывает **все** ссылки `org/lwjgl/*` → `org/lwjglx/*`
-во всех lwjgl2-классах Celeritas (40 классов, base+versions/17); (2) отключает `LWJGL2DebugSupport`
+FoldCraftLauncher). Перепривязка на `org/lwjglx/*` оказалась неверным направлением (лог 23:52:
+`ClassNotFoundException: org.lwjglx.opengl.GLContext` в `create()`) — пространства имён `org.lwjglx.*`
+в рантайме FCL нет, рабочие классы живут под `org.lwjgl.*` (lwjgl-lwjglx.jar + LWJGL3), поэтому
+ссылки lwjgl2-классов оставлены как есть. Сборщик теперь: (1) отключает `LWJGL2DebugSupport`
 в `LWJGL2Service` (поле = null, методы debug-колбэков — заглушки: класс не загружается вообще);
-(3) добавляет заглушки двух отсутствующих в lwjglx классов `APPLEVertexArrayObject`/`EXTGpuShader4`
-(нужны enum-пробам режимов в `create()`). Диагностика `NTNH-DIAG` в jar оставлена как страховка:
+(2) добавляет заглушки двух отсутствующих в FCL классов `org.lwjgl.opengl.APPLEVertexArrayObject`/
+`EXTGpuShader4` (нужны enum-пробам режимов в `create()`). Диагностика `NTNH-DIAG` в jar оставлена как страховка:
 если провайдер всё равно упадёт, полный стек причины печатается в System.err и попадает в обычный
 лог (раньше его глушил BackendManager в debug).
 Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —

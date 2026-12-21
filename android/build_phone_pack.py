@@ -302,160 +302,13 @@ def patch_angelica_sys_stub(jar_path):
     return patched
 
 
-def _rewrite_class_utf8(data, replacements):
-    """Переписывает Utf8-записи constant pool по подстрокам; возвращает (bytes, n) или (None, 0)."""
-    if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
-        return None, 0
-    o = 8
-    cnt = struct.unpack(">H", data[o:o + 2])[0]
-    o += 2
-    entries = []  # (raw_bytes, modified_bytes_or_None)
-    total = 0
-    i = 1
-    while i < cnt:
-        start = o
-        tag = data[o]
-        o += 1
-        if tag == 1:
-            ln = struct.unpack(">H", data[o:o + 2])[0]
-            o += 2
-            raw_text = data[o:o + ln]
-            o += ln
-            text = raw_text.decode("latin-1")
-            new_text = text
-            for old, new in replacements:
-                c = new_text.count(old)
-                if c:
-                    new_text = new_text.replace(old, new)
-                    total += c
-            if new_text != text:
-                nb = new_text.encode("latin-1")
-                entries.append(b"\x01" + struct.pack(">H", len(nb)) + nb)
-            else:
-                entries.append(data[start:o])
-        elif tag in (7, 8, 16, 19, 20):
-            o += 2
-            entries.append(data[start:o])
-        elif tag in (9, 10, 11, 12, 17, 18):
-            o += 4
-            entries.append(data[start:o])
-        elif tag == 15:
-            o += 3
-            entries.append(data[start:o])
-        elif tag in (3, 4):
-            o += 4
-            entries.append(data[start:o])
-        elif tag in (5, 6):
-            o += 8
-            entries.append(data[start:o])
-            entries.append(b"")  # вторая ячейка long/double
-            i += 1
-        else:
-            return None, 0
-        i += 1
-    if total == 0:
-        return None, 0
-    out = bytearray()
-    out += data[:8]
-    out += struct.pack(">H", cnt)
-    for e in entries:
-        out += e
-    out += data[o:]
-    return bytes(out), total
-
-
-GLCONTEXT_REBIND = [
-    ("org/lwjgl/opengl/GLContext", "org/lwjglx/opengl/GLContext"),
-    ("org/lwjgl/opengl/ContextCapabilities", "org/lwjglx/opengl/ContextCapabilities"),
-]
-
-
-def patch_celeritas_glcontext_binding(jar_path):
-    """Перевязывает GLContext/ContextCapabilities в Celeritas LWJGL2-классах на lwjglx.
-
-    lwjgl3ify переписывает org.lwjgl.* -> org.lwjglx.* только в классах, до которых
-    доходит его трансформер; классы самого Celeritas он не трогает (Angelica даунгрейдится
-    JVM Downgrader-ом мимо RFB-пайплайна), поэтому вызов GLContext.getCapabilities() в
-    LWJGL2Service.create() бьётся в сгенерированную заглушку org.lwjgl.opengl.GLContext
-    из lwjgl-lwjglx.jar и бросает UnsupportedOperationException — инициализация
-    LWJGLServiceProvider умирает с ExceptionInInitializerError (где-то глушится,
-    в логе виден только итоговый NoClassDefFoundError в ShaderLoader.useLegacyGlsl).
-    Настоящий org.lwjglx.opengl.GLContext никогда не возвращает null.
-    Замена только для классов org/taumc/celeritas/lwjgl/lwjgl2/: GLSMRedirector
-    GLContext не перехватывает, а уже перемапленные lwjgl3ify классы патч не трогает
-    (строка org/lwjglx/... не матчится). Возвращает число изменённых классов.
-    """
-    changed_classes = 0
-    with zipfile.ZipFile(jar_path) as zin:
-        infos = zin.infolist()
-        changed = {}
-        for info in infos:
-            if "org/taumc/celeritas/lwjgl/lwjgl2/" not in info.filename or not info.filename.endswith(".class"):
-                continue
-            data = zin.read(info.filename)
-            if b"org/lwjgl/opengl/GLContext" not in data and b"org/lwjgl/opengl/ContextCapabilities" not in data:
-                continue
-            new_data, n = _rewrite_class_utf8(data, GLCONTEXT_REBIND)
-            if new_data is not None:
-                changed[info.filename] = new_data
-                changed_classes += 1
-        if not changed:
-            return 0
-        tmp_path = jar_path + ".tmp-rebound"
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
-            for info in infos:
-                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
-    os.replace(tmp_path, jar_path)
-    return changed_classes
-
-
-def patch_lwjgl2_prefix_rebind(jar_path):
-    """Перепривязывает ВСЕ org/lwjgl/* в Celeritas LWJGL2-классах на org/lwjglx/*.
-
-    Диагностика NTNH-DIAG (лог QmIBHPz) показала настоящую причину смерти
-    провайдера: LWJGL2Service.<clinit> обращается к
-    org.lwjgl.opengl.KHRDebugCallback$Handler, которого в рантайме FCL нет —
-    ClassNotFoundException внутри <clinit>, ExceptionInInitializerError при
-    Class.forName в constructInstance. Классы пакета lwjgl2 помечены
-    @Lwjgl3Aware: lwjgl3ify их не переписывает, а на телефоне есть только
-    lwjglx-реализация LWJGL2-API (org.lwjglx.*). GLContext/ContextCapabilities
-    обобщены здесь на весь префикс org/lwjgl/ -> org/lwjglx/ (32 имени:
-    GL11..GL43, ARB*, EXT*, KHR*, BufferUtils, PointerBuffer и т.д.);
-    предыдущий bind-патч остаётся и отрабатывает первым (для уже
-    перевязанных org/lwjglx/ подстрока org/lwjgl/ не матчится — идемпотентно).
-    Возвращает число изменённых классов.
-    """
-    changed_classes = 0
-    with zipfile.ZipFile(jar_path) as zin:
-        infos = zin.infolist()
-        changed = {}
-        for info in infos:
-            if "org/taumc/celeritas/lwjgl/lwjgl2/" not in info.filename or not info.filename.endswith(".class"):
-                continue
-            data = zin.read(info.filename)
-            if b"org/lwjgl/" not in data:
-                continue
-            new_data, n = _rewrite_class_utf8(data, [("org/lwjgl/", "org/lwjglx/")])
-            if new_data is not None:
-                changed[info.filename] = new_data
-                changed_classes += 1
-        if not changed:
-            return 0
-        tmp_path = jar_path + ".tmp-prefix"
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
-            for info in infos:
-                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
-    os.replace(tmp_path, jar_path)
-    return changed_classes
-
-
 def patch_lwjgl2_debugsupport_neutralize(jar_path):
     """Отключает LWJGL2DebugSupport в LWJGL2Service (base + versions/17).
 
-    NTNH-DIAG (лог p2cyv6m): после перепривязки на org.lwjglx.* провайдер всё
-    равно умирал — LWJGL2Service.<clinit> делает `new LWJGL2DebugSupport()`,
-    а верификация этого класса тянет org/lwjglx/opengl/KHRDebugCallback$Handler
-    (и семейство ARB/AMD), которого нет в рантайме FCL ни под каким именем:
+    NTNH-DIAG (лог p2cyv6m): LWJGL2Service.<clinit> делает
+    `new LWJGL2DebugSupport()`, а верификация этого класса тянет
+    KHRDebugCallback$Handler (и семейство ARB/AMD), которого нет в рантайме
+    FCL ни под именем org.lwjgl.*, ни под org.lwjglx.*:
     в lwjgl3ify-совместимости KHRDebugCallback — сам интерфейс LWJGL3, без
     вложенного $Handler, а `new` по интерфейсу верификатор не пропустит.
     DebugSupport нужен только для GL-debug-колбэков (setupDebugCallback у
@@ -652,32 +505,33 @@ def _stub_class_bytes(internal_name, static_methods):
     return bytes(out)
 
 
-# Отсутствуют в рантайме FCL даже после перепривязки на org.lwjglx.* (проверено
-# по составу app_runtime/lwjgl/3.3.3 из репозитория FoldCraftLauncher): на них
-# ссылаются только enum-пробы режимов LWJGL2Service$VAOMode$3 /
+# Отсутствуют в рантайме FCL под именами org.lwjgl.* (проверено по составу
+# app_runtime/lwjgl/3.3.3 из репозитория FoldCraftLauncher; org.lwjglx.* в
+# рантайме вообще не существует — рабочие классы живут под org.lwjgl.*):
+# на них ссылаются только enum-пробы режимов LWJGL2Service$VAOMode$3 /
 # $VertexAttribIMode$2, загружаемые при инициализации enum в create().
 # Заглушки с точными дескрипторами нужны лишь чтобы верификация этих классов
 # прошла; вызываться на Mali (CORE-режимы) не должны.
-LWJGLX_MISSING_STUBS = {
-    "org/lwjglx/opengl/APPLEVertexArrayObject.class": (
-        "org/lwjglx/opengl/APPLEVertexArrayObject",
+LWJGL_MISSING_STUBS = {
+    "org/lwjgl/opengl/APPLEVertexArrayObject.class": (
+        "org/lwjgl/opengl/APPLEVertexArrayObject",
         [("glGenVertexArraysAPPLE", "()I"),
          ("glDeleteVertexArraysAPPLE", "(I)V"),
          ("glBindVertexArrayAPPLE", "(I)V")],
     ),
-    "org/lwjglx/opengl/EXTGpuShader4.class": (
-        "org/lwjglx/opengl/EXTGpuShader4",
+    "org/lwjgl/opengl/EXTGpuShader4.class": (
+        "org/lwjgl/opengl/EXTGpuShader4",
         [("glVertexAttribIPointerEXT", "(IIIIJ)V")],
     ),
 }
 
 
-def patch_lwjglx_missing_stubs(jar_path):
-    """Добавляет в Angelica jar заглушки org.lwjglx-классов, отсутствующих в FCL."""
+def patch_lwjgl_missing_stubs(jar_path):
+    """Добавляет в Angelica jar заглушки org.lwjgl-классов, отсутствующих в FCL."""
     with zipfile.ZipFile(jar_path) as zin:
         existing = set(zin.namelist())
         add = {name: _stub_class_bytes(internal, methods)
-               for name, (internal, methods) in LWJGLX_MISSING_STUBS.items()
+               for name, (internal, methods) in LWJGL_MISSING_STUBS.items()
                if name not in existing}
         if not add:
             return 0
@@ -1069,16 +923,12 @@ def main():
         if name.startswith("GTNH_angelica"):
             try:
                 n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
-                n_bind = patch_celeritas_glcontext_binding(os.path.join(mods_dst, name))
-                n_prefix = patch_lwjgl2_prefix_rebind(os.path.join(mods_dst, name))
                 n_nosupport = patch_lwjgl2_debugsupport_neutralize(os.path.join(mods_dst, name))
-                n_stubs = patch_lwjglx_missing_stubs(os.path.join(mods_dst, name))
+                n_stubs = patch_lwjgl_missing_stubs(os.path.join(mods_dst, name))
                 n_diag = patch_provider_diagnostic(os.path.join(mods_dst, name))
                 note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов); "
-                     f"GLContext перепривязан на lwjglx в Celeritas-классах ({n_bind}); "
-                     f"все org.lwjgl/* перепривязаны на org.lwjglx/* в lwjgl2-классах ({n_prefix} классов); "
                      f"LWJGL2DebugSupport отключён (нет KHRDebugCallback в FCL) ({n_nosupport}); "
-                     f"заглушки отсутствующих org.lwjglx-классов ({n_stubs}); "
+                     f"заглушки отсутствующих org.lwjgl-классов ({n_stubs}); "
                      f"диагностика провайдера NTNH-DIAG ({n_diag})")
             except Exception as e:
                 skipped.append(f"Angelica lwjglx-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
