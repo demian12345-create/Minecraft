@@ -110,11 +110,13 @@ jobs:
         run: |
           TAG=phone-apk-latest
           APK=android-apk/NTNH-Phone-Installer.apk
-          NOTES="NTNH Phone Installer — один APK: лаунчер FCL + сборка NTNH 2.16.0 (MC 1.7.10 Forge) внутри. Запусти APK, жми Шаг 1 и Шаг 2."
+          ANGELICA=dist-phone/NTNH-Phone/mods/GTNH_angelica-2.2.47.jar
+          test -f "$ANGELICA"
+          NOTES="NTNH Phone Installer — один APK: лаунчер FCL + сборка NTNH 2.16.0 (MC 1.7.10 Forge) внутри. Запусти APK, жми Шаг 1 и Шаг 2. Быстрый патч Angelica без переустановки (13 МБ): GTNH_angelica-2.2.47.jar из этого релиза замени файл в FCL/.minecraft/versions/NTNH Phone/mods/ — версию в лаунчере НЕ удалять, настройки MobileGlues/JVM сохранятся."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --clobber
+            gh release upload "$TAG" "$APK" "$ANGELICA" --clobber
           else
-            gh release create "$TAG" "$APK" --prerelease --title "NTNH Phone Installer (APK)" --notes "$NOTES"
+            gh release create "$TAG" "$APK" "$ANGELICA" --prerelease --title "NTNH Phone Installer (APK)" --notes "$NOTES"
           fi
           gh release view "$TAG" --json url --jq .url
         env:

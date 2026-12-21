@@ -653,6 +653,7 @@ def main():
    И в config/Betterloadingscreen/betterloadingscreen.cfg: B:threadedRendering=false (в сборке уже выставлено: сплеш-поток без shared GL-контекста на телефоне не нужен).
    Мод Angelica в этой сборке уже пропатчен под FCL (заглушка Sys.is64Bit в LWJGLX) — от тебя ничего не требуется.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
+7) Быстрые обновления БЕЗ переустановки: файл GTNH_angelica-2.2.47.jar (13 МБ) из релиза phone-apk-latest -> в папку версии mods/ с заменой одноимённого файла. Версию в FCL НЕ удаляй и APK заново не качай — настройки версии (MobileGlues, JVM-аргумент) при этом сохраняются.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}
 """
