@@ -1,0 +1,7 @@
+logs/ 
+crash-reports/ 
+saves/ 
+screenshots/ 
+.cache/ 
+profile.json 
+*.log

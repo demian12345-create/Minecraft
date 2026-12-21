@@ -1,0 +1,34 @@
+{
+  "recipes": [
+    {
+      "name": "moxer.ingot",
+      "inputFluid": [
+        ["NITRIC_ACID",75],
+        ["AMMONIA",75],
+        ["KRYPTON",150]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.custom_fuel_ingot",1,0,"{moxerSample:1b}"]]
+      ],
+      "duration": 600,
+      "power": 15000,
+      "icon": ["hbm:item.ingot_uranium_fuel"],
+      "nameWrapper": "moxer.ingot"
+    },
+    {
+      "name": "moxer.billet",
+      "inputFluid": [
+        ["NITRIC_ACID",50],
+        ["AMMONIA",50],
+        ["KRYPTON",100]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.custom_fuel_billet",1,0,"{moxerSample:1b}"]]
+      ],
+      "duration": 400,
+      "power": 15000,
+      "icon": ["hbm:item.billet_uranium_fuel"],
+      "nameWrapper": "moxer.billet"
+    }
+  ]
+}

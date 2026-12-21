@@ -1,0 +1,15 @@
+menu.ntnh.singleplayer=Solo
+menu.ntnh.singleplayer.hover=Seul, seul ...
+menu.ntnh.multiplayer=Multijoueur
+menu.ntnh.multiplayer.hover=Mieux avec vos amis!
+menu.ntnh.mods=Mods
+menu.ntnh.options=Options
+menu.ntnh.options.hover=> Options
+menu.ntnh.quit=Quitter
+menu.ntnh.quit.hover=Non ! Ne quittez pas !
+menu.ntnh.feedback=Commentaires
+menu.ntnh.feedback.hover=> Commentaires
+menu.ntnh.files=Ouvrir les fichiers du jeu
+menu.ntnh.files.hover=> Ouvrir les fichiers du jeu
+menu.ntnh.web=Notre site web
+menu.ntnh.web.hover=> Notre site Web

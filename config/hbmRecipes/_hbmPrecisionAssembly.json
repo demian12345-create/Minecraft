@@ -1,0 +1,167 @@
+{
+  "recipes": [
+    {
+      "name": "precass.crystalcircuit",
+      "inputItem": [
+        ["item","hbm:item.circuit",4,19],
+        ["item","hbm:item.ingot_cft",4],
+        ["item","hbm:item.circuit",16,3],
+        ["dict","wireFineGold",32]
+      ],
+      "outputItem": [
+        [
+          "multi",
+          [["hbm:item.orbital_assembly"],1.0,50],
+          [["hbm:item.broken_item",1,0,"{itemID:\"hbm:item.orbital_assembly\",itemMeta:0}"],1.0,50]
+        ]
+      ],
+      "duration": 600,
+      "power": 20000
+    },
+    {
+      "name": "precass.crystalcircuit.recycle",
+      "inputItem": [
+        ["nbt","hbm:item.broken_item",1,0,"{itemID:\"hbm:item.orbital_assembly\",itemMeta:0}"]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.circuit",4,19]],
+        ["single",["hbm:item.ingot_cft",4]],
+        ["single",["hbm:item.circuit",16,3]],
+        ["single",["hbm:item.wire_fine",32,7900]]
+      ],
+      "duration": 600,
+      "power": 20000,
+      "icon": ["hbm:item.broken_item",1,0,"{itemID:\"hbm:item.orbital_assembly\",itemMeta:0}"],
+      "nameWrapper": "precass.recycle"
+    },
+    {
+      "name": "precass.singularity",
+      "inputItem": [
+        ["item","hbm:item.singularity",1,1],
+        ["dict","dustSchrabidium",32],
+        ["dict","plateSextupleAnyResistantAlloy",8],
+        ["dict","wireDenseBSCCO",16]
+      ],
+      "outputItem": [
+        [
+          "multi",
+          [["hbm:item.orbital_assembly",1,1],1.0,50],
+          [["hbm:item.broken_item",1,0,"{itemID:\"hbm:item.orbital_assembly\",itemMeta:1}"],1.0,50]
+        ]
+      ],
+      "duration": 600,
+      "power": 20000
+    },
+    {
+      "name": "precass.singularity.recycle",
+      "inputItem": [
+        ["nbt","hbm:item.broken_item",1,0,"{itemID:\"hbm:item.orbital_assembly\",itemMeta:1}"]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.singularity",1,1]],
+        ["single",["hbm:item.powder_schrabidium",32]],
+        ["single",["hbm:item.plate_welded",8,36]],
+        ["single",["hbm:item.wire_dense",16,48]]
+      ],
+      "duration": 600,
+      "power": 20000,
+      "icon": ["hbm:item.broken_item",1,0,"{itemID:\"hbm:item.orbital_assembly\",itemMeta:1}"],
+      "nameWrapper": "precass.recycle"
+    },
+    {
+      "name": "precass.blueprints",
+      "inputItem": [
+        ["item","minecraft:paper",16],
+        ["dict","dyeBlue",16],
+        ["item","minecraft:fish",4,3]
+      ],
+      "outputItem": [
+        [
+          "multi",
+          [["hbm:item.blueprint_folder"],1.0,10],
+          [["minecraft:paper",16],1.0,90]
+        ]
+      ],
+      "duration": 6000,
+      "power": 20000
+    },
+    {
+      "name": "precass.beigeprints",
+      "inputItem": [
+        ["item","minecraft:paper",24],
+        ["dict","gemCinnabar",24],
+        ["item","minecraft:fish",8,3]
+      ],
+      "outputItem": [
+        [
+          "multi",
+          [["hbm:item.blueprint_folder",1,1],1.0,5],
+          [["minecraft:paper",24],1.0,95]
+        ]
+      ],
+      "duration": 6000,
+      "power": 50000
+    },
+    {
+      "name": "precass.rpahelmet",
+      "inputItem": [
+        ["item","hbm:item.plate_armor_ajr",12],
+        ["dict","plateTripleSaturnite",4],
+        ["item","hbm:item.circuit",4,10],
+        ["item","hbm:item.plate_kevlar",8]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.rpa_helmet"]]
+      ],
+      "duration": 3600,
+      "power": 25000,
+      "blueprintpool": "discover..rpa"
+    },
+    {
+      "name": "precass.rpaplate",
+      "inputItem": [
+        ["item","hbm:item.plate_armor_ajr",24],
+        ["dict","plateTripleSaturnite",8],
+        ["dict","gunMechanismSaturnite",8],
+        ["item","hbm:item.motor_desh",8],
+        ["item","hbm:item.plate_kevlar",16],
+        ["item","hbm:item.parts_legendary",1,1]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.rpa_plate"]]
+      ],
+      "duration": 3600,
+      "power": 25000,
+      "blueprintpool": "discover..rpa"
+    },
+    {
+      "name": "precass.rpalegs",
+      "inputItem": [
+        ["item","hbm:item.plate_armor_ajr",24],
+        ["dict","plateTripleSaturnite",8],
+        ["item","hbm:item.motor_desh",8],
+        ["item","hbm:item.plate_kevlar",16]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.rpa_legs"]]
+      ],
+      "duration": 3600,
+      "power": 25000,
+      "blueprintpool": "discover..rpa"
+    },
+    {
+      "name": "precass.rpaboots",
+      "inputItem": [
+        ["item","hbm:item.plate_armor_ajr",12],
+        ["dict","plateTripleSaturnite",4],
+        ["item","hbm:item.plate_kevlar",8]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.rpa_boots"]]
+      ],
+      "duration": 3600,
+      "power": 25000,
+      "blueprintpool": "discover..rpa"
+    }
+  ]
+}

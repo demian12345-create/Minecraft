@@ -1,0 +1,26 @@
+{
+  "recipes": [
+    {
+      "name": "space.crystalcircuit",
+      "inputItem": [
+        ["item","hbm:item.orbital_assembly"]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.circuit",1,30]]
+      ],
+      "duration": 3600,
+      "power": 0
+    },
+    {
+      "name": "space.singularity",
+      "inputItem": [
+        ["item","hbm:item.orbital_assembly",1,1]
+      ],
+      "outputItem": [
+        ["single",["hbm:item.singularity"]]
+      ],
+      "duration": 6000,
+      "power": 0
+    }
+  ]
+}
