@@ -593,10 +593,14 @@ def _code_instructions(code):
     return out
 
 
-def _cp_ensure_methodrefs(data, specs):
+def _cp_ensure_methodrefs(data, specs, tag=10):
     """Гарантирует наличие Methodref'ов specs [(owner,name,desc)] в CP класса,
     дописывая недостающие записи в конец CP (индексы старых не меняются).
-    Возвращает (data, {spec: index}). Идемпотентно."""
+    Возвращает (data, {spec: index}). Идемпотентно.
+    tag=10 — обычный Methodref (invokevirtual/invokestatic/special),
+    tag=11 — InterfaceMethodref (только для invokeinterface: верификатор
+    отклоняет invokeinterface с обычным Methodref — VerifyError
+    'Illegal type at constant pool entry', лог S4odjk2)."""
     cnt, entries, cp_end = _cp_parse(data)
 
     def u8(i):
@@ -608,17 +612,17 @@ def _cp_ensure_methodrefs(data, specs):
         return u8(e[3]) if e and e[0] == 7 else None
 
     utf8_map, class_map, nt_map, mr_map = {}, {}, {}, {}
-    for idx, (tag, s, e, p) in entries.items():
-        if tag == 1:
+    for idx, (etag, s, e, p) in entries.items():
+        if etag == 1:
             utf8_map.setdefault(p, idx)
-        elif tag == 7:
+        elif etag == 7:
             class_map.setdefault(u8(p), idx)
-        elif tag == 12:
+        elif etag == 12:
             nt_map.setdefault((u8(p[0]), u8(p[1])), idx)
-        elif tag == 10:
+        elif etag == 10 or etag == 11:
             nt = entries.get(p[1])
             if nt and nt[0] == 12:
-                mr_map.setdefault((cname(p[0]), u8(nt[3][0]), u8(nt[3][1])), idx)
+                mr_map.setdefault((etag, cname(p[0]), u8(nt[3][0]), u8(nt[3][1])), idx)
     raw = []
     next_idx = cnt
 
@@ -655,13 +659,13 @@ def _cp_ensure_methodrefs(data, specs):
 
     result = {}
     for owner, name, desc in specs:
-        key = (owner.encode("utf-8"), name.encode("utf-8"), desc.encode("utf-8"))
+        key = (tag, owner.encode("utf-8"), name.encode("utf-8"), desc.encode("utf-8"))
         if key in mr_map:
             result[(owner, name, desc)] = mr_map[key]
             continue
         ci = ensure_class(owner)
         ni = ensure_nt(name, desc)
-        i = add(b"\x0a" + struct.pack(">HH", ci, ni))
+        i = add(bytes([tag]) + struct.pack(">HH", ci, ni))
         mr_map[key] = i
         result[(owner, name, desc)] = i
     if not raw:
@@ -803,10 +807,13 @@ def patch_curvypipes_native_loader(jar_path):
             ("org/apache/commons/io/IOUtils", "toByteArray", "(Ljava/io/InputStream;)[B"),
             ("java/nio/file/Files", "write", "(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;"),
             ("java/io/InputStream", "close", "()V"),
-            ("java/nio/file/Path", "toString", "()Ljava/lang/String;"),
             ("java/lang/System", "load", "(Ljava/lang/String;)V"),
         ]
         data, mr = _cp_ensure_methodrefs(data, mr_specs)
+        # Path — интерфейс: нужен InterfaceMethodref (tag=11), обычный
+        # Methodref верификатор отклоняет (лог S4odjk2, VerifyError).
+        path_tostring = ("java/nio/file/Path", "toString", "()Ljava/lang/String;")
+        data, imr = _cp_ensure_methodrefs(data, [path_tostring], tag=11)
         entries, attrs = _class_code_attrs(data)
 
         def u8s(i):
@@ -893,8 +900,8 @@ def patch_curvypipes_native_loader(jar_path):
             b"\x2c",                                            # aload_2
             inv(0xB6, mr_specs[5]),                             # InputStream.close
             b"\x2b",                                            # aload_1
-            b"\xb9" + struct.pack(">H", mr[mr_specs[6]]) + b"\x00\x00",  # invokeinterface Path.toString (интерфейс!)
-            inv(0xB8, mr_specs[7]),                             # System.load
+            b"\xb9" + struct.pack(">H", imr[path_tostring]) + b"\x01\x00",  # invokeinterface Path.toString: count=1 (receiver)
+            inv(0xB8, mr_specs[6]),                             # System.load
             b"\xb1",                                            # return
         ])
         edit = _code_attr_edit(attr, body, 8)
