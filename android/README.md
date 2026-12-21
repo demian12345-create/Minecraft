@@ -61,6 +61,10 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    а в логе всё ещё «Renderer: Krypton Wrapper» — значит, менял не там. После правильного выбора в шапке лога
    должно быть `Renderer: MobileGlues`. VirGL в FCL 1.3.5.x не встроен — это скачиваемый плагин-рендерер
    (кнопка установки в той же строке настроек), ставить его нужно только если MobileGlues не взлетит.
+   Если с MobileGlues игра доходит до загрузки ресурсов и падает в логе на
+   `Failed to compile VERTEX shader for program fontFilter.vsh` / `glGetActiveUniform ... 0` —
+   это батчер шрифтов Angelica не дружит с MobileGlues: в `config/angelica-modules.cfg` поставь
+   `B:enableFontRenderer=false` (в телефонной сборке это уже сделано сборщиком).
    Запасной хак последнего шанса: в `config/angelica-modules.cfg` поставить `S:glProfile=ES`
    (путь: `/storage/emulated/0/FCL/.minecraft/versions/NTNH Phone/config/angelica-modules.cfg`).
 

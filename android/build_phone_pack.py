@@ -313,7 +313,12 @@ def main():
         note(f"WARN: angelica-options.json не пропатчился ({e})")
     # angelica-modules.cfg: GPU compute-culling на GL4ES не поддерживается — только CPU;
     # в performance/maxfps ещё убираем panorama blur-шейдер и режем дистанцию теневых TESR.
-    mod_patches = [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY")]
+    # enableFontRenderer=false: BatchingFontRenderer компилирует fontFilter-шейдер,
+    # который на MobileGlues падает в glGetActiveUniform (0 uniforms) — проверено логом
+    # Tecno/Mali-G57 (21:33, MobileGlues 2.0.1dev): BLS splash thread -> StackOverflow.
+    # Ванильный FontRenderer остаётся, текст рисуется как обычно, только без батчинга.
+    mod_patches = [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY"),
+                   ("B:enableFontRenderer=true", "B:enableFontRenderer=false")]
     if args.profile in ("performance", "maxfps"):
         mod_patches += [("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
                         ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=16")]
