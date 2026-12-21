@@ -7,6 +7,13 @@ name: Build NTNH Phone APK
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: "Профиль производительности телефона"
+        type: choice
+        options: [balanced, performance, maxfps]
+        default: balanced
+        required: true
   push:
     branches: [arena/ec81e983-minecraft, main]
     paths:
@@ -61,7 +68,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Build phone pack payload (NTNH-Phone-FCL.zip)
-        run: python3 android/build_phone_pack.py
+        run: |
+          echo "Profile: ${PROFILE:-balanced}"
+          python3 android/build_phone_pack.py --profile "${PROFILE:-balanced}"
+        env:
+          PROFILE: ${{ inputs.profile }}
 
       - name: Build + sign installer APK
         run: |

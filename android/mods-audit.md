@@ -45,6 +45,22 @@ Windows-DLL в корне исходной сборки (`OpenComputersMod-...-w
 4. `DynamicSurroundings`, `SoundFilters` — чистые Java, но тяжёлые по памяти; выключение даёт запас.
 5. Только потом смотреть рендерер (GL4ES → VirGL/Zink) и Java-аргументы в лаунчере.
 
+## Профили производительности (--profile в сборщике)
+| | balanced (в APK по умолчанию) | performance | maxfps |
+|---|---|---|---|
+| Дальность / мипмапы / AO / частицы | 6 / 1 / fast / minimal | 5 / 1 / off / minimal | 4 / 0 / off / minimal |
+| Текстуры (Angelica) | без анизотропки, блендинг FAST | фильтр NONE | фильтр NONE |
+| Потоки чанков | 2 | 4 | 4 |
+| DynamicSurroundings / SoundFilters / Blur | облегчены (частицы 30, каналы 16, без biome-звуков и occlusion-фильтра, blur r3) | почти всё выключено | почти всё выключено |
+| Сущности | множитель 1.0x | 0.75x | 0.75x |
+| Рекомендуемое разрешение в лаунчере | 60% | 50% | 40–50% |
+
+Важно: jar'ы косметических модов **не удаляются** ни в одном профиле — режутся только их конфиги,
+поэтому серверный handshake и версия пака (modpackversionchecker) не страдают.
+Enum-значения Angelica (WITHOUT_ANISOTROPY/NONE/DIRECT/BUFFER_SUB_DATA/FAST/VANILLA) сверены
+с jar'ом, а `gpuCullingMode=COMPUTE` из ПК-конфига заменён на CPU_ONLY — compute-culling на GL4ES не работает.
+В APK, который собирается кнопкой Actions → *Run workflow*, профиль можно выбрать прямо при запуске.
+
 ## Требования к телефону (честно)
 - Android 8+, **ARM64** (почти все современные), **6+ ГБ RAM** — рекомендуется;
   4 ГБ заведут пак на минималках (рендер 50%, distance 5–6, RAM в лаунчере 2.5–3 ГБ), но ждать загрузку долго.

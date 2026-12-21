@@ -10,7 +10,7 @@
 Дальше — игра как на ПК: сеть по Tailscale/e4mc и сенсорное управление расписаны в `../android/network.md` и `../android/controls.md`.
 
 ## Готовый APK
-Собирается автоматически GitHub Actions (`.github/workflows/build-phone-apk.yml`) при пуше в эту ветку и вручную: *Actions → Build NTNH Phone APK → Run workflow*.
+Собирается автоматически GitHub Actions (`.github/workflows/build-phone-apk.yml`) при пуше в эту ветку (профиль balanced) и вручную: *Actions → Build NTNH Phone APK → Run workflow* — при ручном запуске можно выбрать профиль `performance`/`maxfps` (см. `../android/mods-audit.md`).
 Скачать готовый файл: релиз **`phone-apk-latest`** этого репозитория (вложенный `NTNH-Phone-Installer.apk`) или артефакт запуска workflow.
 Размер ~700 МБ (внутри FCL ~160 МБ + сборка ~540 МБ) — ради «одного файла» это честная цена.
 

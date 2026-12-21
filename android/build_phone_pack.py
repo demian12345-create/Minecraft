@@ -51,19 +51,78 @@ LITE_EXCLUDE_RESOURCEPACKS = {"Galacticraft-Music.zip"}
 EXCLUDE_SHADERPACKS = True
 
 # Патчи options.txt: ключ -> телефонное значение (клавиши key_* не трогаем!)
-PHONE_OPTIONS = {
-    "renderDistance": "7",        # ПК: 12 — на телефоне это +RAM/-FPS
-    "maxFps": "60",               # ПК: 160
+# Профили производительности телефона (--profile). balanced = "чуть легче и чуть быстрее"
+# без потери картинки; performance = заметно легче (дальность 5, AO off, косметика off);
+# maxfps = максимум FPS любой ценой (дальность 4, мипмапы off).
+# Значения enum Angelica сверены с jar'ом GTNH_angelica-2.2.47 (TextureFilterMode,
+# MultiDrawMode, BiomeBlendMode, MipmapGeneration, UploadStrategy) — выдумывать не стали.
+_COMMON_OPTIONS = {
     "fancyGraphics": "false",     # fast
     "clouds": "false",
-    "mipmapLevels": "2",          # ПК: 4
-    "particles": "1",             # decreased
     "guiScale": "0",              # auto под разрешение лаунчера
     "fullscreen": "false",        # Android-поверхность и так во весь экран
     "touchscreen": "false",       # кнопки лаунчера эмулируют клавиши/мышь
     "advancedOpengl": "false",
     "anisotropicFiltering": "1",
+    "bobView": "false",
 }
+PROFILES = {
+    "balanced": {
+        "options": {**_COMMON_OPTIONS,
+                    "renderDistance": "6",   # ПК: 12, было в v1: 7
+                    "maxFps": "120",          # потолок; на 60Гц экране просто не упираемся в лимит
+                    "particles": "2",         # minimal (было decreased)
+                    "mipmapLevels": "1",      # ПК: 4, было: 2 — меньше VRAM, быстрее фильтрация
+                    "ao": "1"},               # fast AO вместо smooth
+        "angelica": {  # angelica-options.json: секция -> ключ -> значение
+            "quality": {"biome_blend_radius": 1, "biome_blend_mode": "FAST",
+                        "texture_filter_mode": "WITHOUT_ANISOTROPY",
+                        "mipmap_generation": "VANILLA"},
+            "advanced": {"multi_draw_mode": "DIRECT",
+                         "streaming_upload_strategy": "BUFFER_SUB_DATA"},
+            "performance": {"chunk_builder_threads": 2,
+                            "section_gated_tesr_culling": True}},
+        "resolution": "60%",
+    },
+    "performance": {
+        "options": {**_COMMON_OPTIONS,
+                    "renderDistance": "5",
+                    "maxFps": "260",          # unlimited
+                    "particles": "2",
+                    "mipmapLevels": "1",
+                    "ao": "0"},               # AO off — самый дешёвый свет
+        "angelica": {
+            "quality": {"biome_blend_radius": 1, "biome_blend_mode": "FAST",
+                        "texture_filter_mode": "NONE",
+                        "mipmap_generation": "VANILLA"},
+            "advanced": {"multi_draw_mode": "DIRECT",
+                         "streaming_upload_strategy": "BUFFER_SUB_DATA"},
+            "performance": {"chunk_builder_threads": 4,
+                            "section_gated_tesr_culling": True},
+            "reducer": {"unfocused_volume": 0, "minimized_volume": 0}},
+        "resolution": "50%",
+    },
+    "maxfps": {
+        "options": {**_COMMON_OPTIONS,
+                    "renderDistance": "4",
+                    "maxFps": "260",
+                    "particles": "2",
+                    "mipmapLevels": "0",
+                    "ao": "0"},
+        "angelica": {
+            "quality": {"biome_blend_radius": 1, "biome_blend_mode": "FAST",
+                        "texture_filter_mode": "NONE",
+                        "mipmap_generation": "VANILLA"},
+            "advanced": {"multi_draw_mode": "DIRECT",
+                         "streaming_upload_strategy": "BUFFER_SUB_DATA"},
+            "performance": {"chunk_builder_threads": 4,
+                            "section_gated_tesr_culling": True},
+            "reducer": {"unfocused_volume": 0, "minimized_volume": 0}},
+        "resolution": "40-50%",
+    },
+}
+# Совместимость со старым именем (snapshot phone-options.txt и тесты импортируют PHONE_OPTIONS)
+PHONE_OPTIONS = PROFILES["balanced"]["options"]
 
 
 def log(msg):
@@ -115,16 +174,17 @@ def make_servers_dat(entries):
 
 
 # ------------------------------------------------------------------- options
-def patch_options(src_path):
+def patch_options(src_path, options=None):
+    options = options or PHONE_OPTIONS
     lines = open(src_path, encoding="utf-8", errors="ignore").read().splitlines()
     out, seen = [], set()
     for ln in lines:
         if ":" in ln and not ln.lstrip().startswith("#"):
             k = ln.split(":", 1)[0].strip()
-            if k in PHONE_OPTIONS:
-                out.append(f"{k}:{PHONE_OPTIONS[k]}"); seen.add(k); continue
+            if k in options:
+                out.append(f"{k}:{options[k]}"); seen.add(k); continue
         out.append(ln)
-    for k, v in PHONE_OPTIONS.items():
+    for k, v in options.items():
         if k not in seen:
             out.append(f"{k}:{v}")
     return "\n".join(out) + "\n"
@@ -168,11 +228,16 @@ def main():
     ap.add_argument("--out", default=OUT_DEFAULT, help="куда складывать dist (по умолчанию dist-phone/)")
     ap.add_argument("--server-address", default="100.64.0.1:25565",
                     help="адрес сервера для servers.dat/DefaultServerList (по умолчанию заглушка Tailscale)")
+    ap.add_argument("--profile", choices=sorted(PROFILES), default="balanced",
+                    help="профиль производительности телефона: balanced (чуть легче/быстрее, "
+                         "по умолчанию), performance (дальность 5, AO off, косметика off), "
+                         "maxfps (дальность 4, без мипмапов, максимум FPS)")
     ap.add_argument("--server-name", default="NTNH — сервер друга (Tailscale)",
                     help="имя сервера в списке")
     args = ap.parse_args()
     pack_version = detect_pack_version()
-    log(f"Версия пака (из modpackversionchecker.cfg): {pack_version}")
+    prof = PROFILES[args.profile]
+    log(f"Версия пака (из modpackversionchecker.cfg): {pack_version}; профиль: {args.profile}")
 
     pack = os.path.join(args.out, "NTNH-Phone")
     report = []
@@ -232,13 +297,56 @@ def main():
     skipped.append("config/minemoticon/cache/ и *.cache (пересоздадутся на телефоне)")
     skipped.append("config/angelica-debug-profile.json (профиль отладки ПК)")
 
-    # Патчи под телефон:
-    # Angelica: шрифтовые AA = дорого на мобильном GL; потоки чанков 0(auto)->2
+    # Патчи под телефон (профиль args.profile, см. PROFILES):
+    # Angelica: шрифтовые AA = дорого на мобильном GL.
     patch_text_file(os.path.join(cfg_dst, "angelica.cfg"),
                     [("I:fontAAMode=2", "I:fontAAMode=0")])
-    patch_text_file(os.path.join(cfg_dst, "angelica-options.json"),
-                    [('"chunk_builder_threads": 0', '"chunk_builder_threads": 2'),
-                     ('"biome_blend_radius": 3', '"biome_blend_radius": 1')])
+    # angelica-options.json правим как JSON (секции quality/advanced/performance/reducer)
+    ao_path = os.path.join(cfg_dst, "angelica-options.json")
+    try:
+        ao = json.load(open(ao_path, encoding="utf-8"))
+        for section, kv in prof["angelica"].items():
+            ao.setdefault(section, {}).update(kv)
+        with open(ao_path, "w", encoding="utf-8") as fh:
+            json.dump(ao, fh, indent=2)
+    except (OSError, ValueError) as e:
+        note(f"WARN: angelica-options.json не пропатчился ({e})")
+    # angelica-modules.cfg: GPU compute-culling на GL4ES не поддерживается — только CPU;
+    # в performance/maxfps ещё убираем panorama blur-шейдер и режем дистанцию теневых TESR.
+    mod_patches = [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY")]
+    if args.profile in ("performance", "maxfps"):
+        mod_patches += [("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
+                        ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=16")]
+    patch_text_file(os.path.join(cfg_dst, "angelica-modules.cfg"), mod_patches)
+    # DynamicSurroundings (jar остаётся — серверный handshake не страдает, режем только эффекты):
+    # частицы дождя, каналы звука и дальность спец-эффектов — чистый расход CPU/аудио-потоков.
+    ds_base = [("I:\"Particle Count Base\"=100", "I:\"Particle Count Base\"=30"),
+               ("I:\"Special Effect Range\"=16", "I:\"Special Effect Range\"=10"),
+               ("I:\"Number Normal Channels\"=28", "I:\"Number Normal Channels\"=16"),
+               ('B:"Enable Biome Sounds"=true', 'B:"Enable Biome Sounds"=false')]
+    ds_perf = ds_base + [("B:Enabled=true", "B:Enabled=false"),
+                         ('B:"Elevation Haze"=true', 'B:"Elevation Haze"=false'),
+                         ("B:Footsteps=true", "B:Footsteps=false"),
+                         ('B:"Disable Weather Effects"=false', 'B:"Disable Weather Effects"=true')]
+    patch_text_file(os.path.join(cfg_dst, "dsurround", "dsurround.cfg"),
+                    ds_perf if args.profile in ("performance", "maxfps") else ds_base)
+    # SoundFilters: сам мод в своём конфиге предупреждает, что occlusion-фильтр может лагать.
+    sf_base = [('B:"Use Occluded Sounds (muting sounds behind solid walls)?"=true',
+                'B:"Use Occluded Sounds (muting sounds behind solid walls)?"=false')]
+    sf_perf = sf_base + [('B:"Use Low Pass?"=true', 'B:"Use Low Pass?"=false'),
+                         ('B:"Use Reverb?"=true', 'B:"Use Reverb?"=false')]
+    patch_text_file(os.path.join(cfg_dst, "soundfilters.cfg"),
+                    sf_perf if args.profile in ("performance", "maxfps") else sf_base)
+    # Blur (GUI-шейдер в паузе/меню): на мобильном GL каждый такой проход — боль.
+    patch_text_file(os.path.join(cfg_dst, "blur.cfg"),
+                    [("I:radius=6", "I:radius=1" if args.profile in ("performance", "maxfps") else "I:radius=3")]
+                    + ([("I:fadeTime=200", "I:fadeTime=0")] if args.profile in ("performance", "maxfps") else []))
+    # EntityRenderDistanceExtender: ПК-значение 1.5x гонит лишние сущности в рендер.
+    patch_text_file(os.path.join(cfg_dst, "EntityRenderDistanceExtender.cfg"),
+                    [('S:"Extended Render Distance Multiplier"=1.5',
+                      'S:"Extended Render Distance Multiplier"=0.75'
+                      if args.profile in ("performance", "maxfps") else
+                      'S:"Extended Render Distance Multiplier"=1.0')])
     # DefaultServerList: на ПК useURL=true тянет официальные сервера NTNH —
     # на телефоне отключаем URL и ставим наш адрес, иначе список затрется.
     patch_text_file(os.path.join(cfg_dst, "defaultserverlist.cfg"),
@@ -282,7 +390,7 @@ def main():
     # --- 5. options.txt / servers.dat ---------------------------------------
     with open(os.path.join(pack, "options.txt"), "w", encoding="utf-8") as f:
         f.write("# NTNH Phone: телефонный пресет поверх ПК-оригинала, см. android/build_phone_pack.py\n")
-        f.write(patch_options(os.path.join(ROOT, "options.txt")))
+        f.write(patch_options(os.path.join(ROOT, "options.txt"), prof["options"]))
 
     with open(os.path.join(pack, "servers.dat"), "wb") as f:
         f.write(make_servers_dat([(args.server_name, args.server_address)]))
@@ -298,11 +406,12 @@ def main():
                    "jar сам содержит linux-aarch64 .so")
 
     # --- 7. INSTALL.txt внутрь пака -----------------------------------------
+    prof_res = prof["resolution"]
     install = f"""NTNH PHONE — установка на Android (кратко, полная версия: android/README.md в репозитории)
 
 1) Поставь лаунчер: Fold Craft Launcher (FCL) от FCL-Team с GitHub или Amethyst (преемник PojavLauncher).
 2) В лаунчере создай версию: Minecraft 1.7.10 + Forge 1.7.10-10.13.4.1614, Java 8 (встроена в лаунчер).
-   Настройки версии: рендер GL4ES (первый вариант), разрешение 60%, RAM авто или 3-4 ГБ.
+   Настройки версии: рендер GL4ES (первый вариант), разрешение {prof_res}, RAM авто или 3-4 ГБ.
 3) Распакуй NTNH-Phone.zip ВНУТРЬ папки .minecraft этой версии
    (FCL: .minecraft/versions/<имя версии>/ при изолированной версии, либо общая .minecraft;
     Pojav/Amethyst: Android/data/<package>/files/.minecraft — точнее подскажет лаунчер: «открыть папку игры»).
@@ -313,7 +422,7 @@ def main():
 5) Если чёрный экран >2 минут: смени рендерер (VirGL/Zink/MobileGlues), разрешение ниже. Не меняй всё сразу.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
-Состав: full={str(args.full).lower()}, сервер={args.server_address}
+Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}
 """
     with open(os.path.join(pack, "INSTALL.txt"), "w", encoding="utf-8") as f:
         f.write(install)

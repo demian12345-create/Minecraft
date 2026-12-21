@@ -25,6 +25,7 @@
 ```bash
 git lfs pull                                   # 1 раз: вытащить NTNH_HBM-*.jar (146 МБ из LFS)
 python android/build_phone_pack.py             # телефонная (lite) версия по умолчанию
+# python android/build_phone_pack.py --profile performance   # сильнее режем нагрузку (и FPS-выше): дальность 5, AO off, косметика off
 # python android/build_phone_pack.py --full    # полная копия как на ПК
 # python android/build_phone_pack.py --server-address 100.101.22.33:25565   # сразу твой сервер
 ```

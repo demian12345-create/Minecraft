@@ -1,23 +1,24 @@
-# NTNH Phone options.txt — телефонный пресет (сгенерирован android/build_phone_pack.py из корневого options.txt)
-# Отличия от ПК: renderDistance 12->7, maxFps 160->60, fancyGraphics->fast, clouds->off, mipmap 4->2, particles->decreased,
-# guiScale->auto(0), fullscreen->off (лаунчер сам растягивает), touchscreen->off (кнопки FCL эмулируют клавиши/мышь).
+# NTNH Phone options.txt — телефонный пресет, профиль balanced (сгенерирован android/build_phone_pack.py из корневого options.txt)
+# Отличия от ПК: renderDistance 12->6, maxFps 160->120, fancyGraphics->fast, clouds->off, mipmap 4->1, particles->minimal, ao smooth->fast,
+# guiScale->auto(0), fullscreen->off (лаунчер сам растягивает), touchscreen->off (кнопки FCL эмулируют клавиши/мышь), bobView->off.
+# Профили performance/maxfps — см. PROFILES в android/build_phone_pack.py (--profile).
 # Клавиши (key_*) оставлены как на ПК — сенсорные кнопки лаунчера посылают те же коды, см. android/controls.md
 invertYMouse:false
 mouseSensitivity:0.2535211
 fov:0.5
 gamma:0.30633804
 saturation:0.0
-renderDistance:7
+renderDistance:6
 guiScale:0
-particles:1
-bobView:true
+particles:2
+bobView:false
 anaglyph3d:false
 advancedOpengl:false
-maxFps:60
+maxFps:120
 fboEnable:true
 difficulty:2
 fancyGraphics:false
-ao:2
+ao:1
 clouds:false
 resourcePacks:[]
 lastServer:
@@ -43,7 +44,7 @@ chatHeightUnfocused:0.4375
 chatScale:1.0
 chatWidth:1.0
 showInventoryAchievementHint:false
-mipmapLevels:2
+mipmapLevels:1
 anisotropicFiltering:1
 streamBytesPerPixel:0.5
 streamMicVolume:1.0
