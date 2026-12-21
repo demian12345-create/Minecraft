@@ -23,7 +23,7 @@ Windows-DLL в корне исходной сборки (`OpenComputersMod-...-w
   мипмапы 4→**2**, частицы→decreased, GUI-scale→авто, fullscreen/touchscreen→**off**
   (клавиши `key_*` не трогаются — их эмулируют сенсорные кнопки лаунчера).
 - **Angelica**: `fontAAMode 2→0` (MSAA шрифтов дорог на мобильном GL), потоки чанков `0→2`,
-  `biome_blend_radius 3→1`. Сам Angelica/Celeritas оставляем — без него на GL4ES будет хуже.
+  `biome_blend_radius 3→1`. Сам Angelica/Celeritas оставляем — без него на мобильных рендерерах будет хуже.
 - **DefaultServerList**: `useURL=false` + одна строка твоего сервера (иначе мод сам подтянет
   официальные NTNH-серверы и затрет твой).
 - **Lite-режим (по умолчанию)**: без CraftPresence, без `Galacticraft-Music.zip` (16 МБ),
@@ -43,7 +43,7 @@ Windows-DLL в корне исходной сборки (`OpenComputersMod-...-w
 3. `fastcraft-1.25.jar` + `angelicafastcraftcompat` — пара «FastCraft поверх Angelica» капризна на GL4ES;
    на ПК работает, на другом рендерере может сыпать артефакты.
 4. `DynamicSurroundings`, `SoundFilters` — чистые Java, но тяжёлые по памяти; выключение даёт запас.
-5. Только потом смотреть рендерер (GL4ES → VirGL/Zink) и Java-аргументы в лаунчере.
+5. Только потом смотреть рендерер (MobileGlues → VirGL → Zink; GL4ES/Krypton с Angelica не живут — нужен GL 3.3 core, см. android/README.md, раздел про краш OpenGL 3.3).
 
 ## Профили производительности (--profile в сборщике)
 | | balanced (в APK по умолчанию) | performance | maxfps |
@@ -65,4 +65,4 @@ Enum-значения Angelica (WITHOUT_ANISOTROPY/NONE/DIRECT/BUFFER_SUB_DATA/F
 - Android 8+, **ARM64** (почти все современные), **6+ ГБ RAM** — рекомендуется;
   4 ГБ заведут пак на минималках (рендер 50%, distance 5–6, RAM в лаунчере 2.5–3 ГБ), но ждать загрузку долго.
 - Первый запуск: 2–15 минут чёрного экрана — нормально для 173 модов на мобильном CPU. Не убийвай процесс раньше.
-- Шейдеры (BSL) не включены: на VirGL/Zink могут ожить на флагмане, на GL4ES — нет. Это осознанный компромисс.
+- Шейдеры (BSL) не включены: на VirGL/Zink/MobileGlues могут ожить на флагмане, на GL4ES — нет (да и самого Angelica на GL4ES нет). Это осознанный компромисс.

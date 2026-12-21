@@ -149,6 +149,11 @@ public class MainActivity extends Activity {
                 + "\u0421\u043e\u0441\u0442\u0430\u0432\u0438\u0441\u044c \u2014 \u043f\u043e\u0434\u0440\u043e\u0434\u0438\u0442\u0435 \u043d\u0430 android/README.md \u0438 android/network.md \u0432 \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u0438.");
         help.setTextColor(Color.rgb(160, 170, 185));
         help.setTextSize(13);
+        TextView rendererWarn = new TextView(this);
+        rendererWarn.setText("ВАЖНО: в настройках версии FCL выбери рендерер MobileGlues (запасные VirGL/Zink). GL4ES и Krypton не подойдут — Angelica требует OpenGL 3.3 core, с ними краш при запуске.");
+        rendererWarn.setTextColor(Color.rgb(255, 190, 110));
+        rendererWarn.setTextSize(14);
+        root.addView(rendererWarn);
         root.addView(help);
 
         setContentView(root);

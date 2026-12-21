@@ -411,7 +411,7 @@ def main():
 
 1) Поставь лаунчер: Fold Craft Launcher (FCL) от FCL-Team с GitHub или Amethyst (преемник PojavLauncher).
 2) В лаунчере создай версию: Minecraft 1.7.10 + Forge 1.7.10-10.13.4.1614, Java 8 (встроена в лаунчер).
-   Настройки версии: рендер GL4ES (первый вариант), разрешение {prof_res}, RAM авто или 3-4 ГБ.
+   Настройки версии: рендерер MobileGlues (Angelica требует OpenGL 3.3 core — GL4ES/Krypton дадут краш 'Angelica requires...'), разрешение {prof_res}, RAM авто или 3-4 ГБ.
 3) Распакуй NTNH-Phone.zip ВНУТРЬ папки .minecraft этой версии
    (FCL: .minecraft/versions/<имя версии>/ при изолированной версии, либо общая .minecraft;
     Pojav/Amethyst: Android/data/<package>/files/.minecraft — точнее подскажет лаунчер: «открыть папку игры»).
@@ -419,7 +419,7 @@ def main():
 4) Сервер: адрес в списке серверов уже стоит — {args.server_address} («{args.server_name}»).
    Замени его на реальный: Tailscale-IP компа друга + :25565, либо e4mc-домен (см. android/network.md).
    Tailscale должен быть включён до запуска игры.
-5) Если чёрный экран >2 минут: смени рендерер (VirGL/Zink/MobileGlues), разрешение ниже. Не меняй всё сразу.
+5) Если краш про OpenGL 3.3 core / чёрный экран: рендерер только MobileGlues, запасные VirGL, потом Zink. GL4ES и Krypton этой сборке НЕ подходят.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}
