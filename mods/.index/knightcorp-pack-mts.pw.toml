@@ -1,0 +1,38 @@
+filename = 'MTS40k-1.0.5_hotfix.jar'
+name = 'KnightCorp Pack (IV/MTS)'
+side = 'both'
+x-prismlauncher-loaders = [ 'forge' ]
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.12.2' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'MTS40k-1.0.5_hotfix.jar'
+
+[download]
+hash = 'c1c0e42242997bc4b2bdfee78fd4ae0ea861210d'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 9387573
+project-id = 1365726
+
+[[x-prismlauncher-dependencies]]
+addonId = '292217'
+type = 'REQUIRED'
+
+[[x-prismlauncher-dependencies]]
+addonId = '708939'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '1371464'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '1312314'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '286703'
+type = 'REQUIRED'

@@ -1,0 +1,19 @@
+filename = 'PassthroughSigns-1.7.10-1.0.1.B3-universal.jar'
+name = 'Passthrough Signs'
+side = ''
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'PassthroughSigns-1.7.10-1.0.1.B3-universal.jar'
+
+[download]
+hash = 'dd40bbb2af89d2afb3c1a6031cab558f1ba62a4e'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2215686
+project-id = 224633

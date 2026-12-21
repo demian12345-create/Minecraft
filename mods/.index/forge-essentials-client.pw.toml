@@ -1,0 +1,22 @@
+filename = 'forgeessentials-1.7.10-7.5.3-client.jar'
+name = 'Forge Essentials Client'
+side = 'client'
+x-prismlauncher-loaders = [ 'forge' ]
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'forgeessentials-1.7.10-7.5.3'
+
+[download]
+hash = 'a8e28118d210b3e13373c0f3889201a5f2fbd87b'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 8712259
+project-id = 235928
+
+[[x-prismlauncher-dependencies]]
+addonId = '74735'
+type = 'TOOL'

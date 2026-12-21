@@ -1,0 +1,19 @@
+filename = 'BiblioCraft[v1.11.7][MC1.7.10].jar'
+name = 'BiblioCraft'
+side = ''
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'BiblioCraft v1.11.7'
+
+[download]
+hash = 'fb8af3a336e72c4268ef849f38a39b70771be8f3'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2423369
+project-id = 228027

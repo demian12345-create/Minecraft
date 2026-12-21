@@ -1,0 +1,22 @@
+filename = 'ChickenChunks-1.7.10-1.3.4.19-universal.jar'
+name = 'ChickenChunks'
+side = ''
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'ChickenChunks-1.7.10-1.3.4.19-universal.jar'
+
+[download]
+hash = '45cd34a3d7a3a6d9d2dd7bfd91bbadb5bf1bf893'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2233250
+project-id = 229316
+
+[[x-prismlauncher-dependencies]]
+addonId = '222213'
+type = 'REQUIRED'

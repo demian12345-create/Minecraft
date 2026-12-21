@@ -1,0 +1,19 @@
+filename = 'emvforge-1.7.10-1.3.0.jar'
+name = 'Enhanced Mob Variants'
+side = 'both'
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = [ 'forge' ]
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'EMV Forge 1.7.10 v1.3.0'
+
+[download]
+hash = '5b2bb1bd987da2a675c3dae4b00ab6d3f2ba13ae'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 8648967
+project-id = 1425148

@@ -1,0 +1,19 @@
+filename = 'Ex-Nihilo-1.38-53.jar'
+name = 'Ex Nihilo'
+side = ''
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'Ex-Nihilo-1.38-53.jar'
+
+[download]
+hash = '3fc901f7a00ef1dac1356d7576ccbe4779dfb8ae'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2316201
+project-id = 221696

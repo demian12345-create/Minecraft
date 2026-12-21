@@ -1,0 +1,30 @@
+filename = "Pam's HarvestCraft 1.7.10Lb.jar"
+name = "Pam's HarvestCraft"
+side = ''
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = "Pam's HarvestCraft 1.7.10Lb.jar"
+
+[download]
+hash = '5f85c3fcbf8586a438030c216c4fe37c7a6402c0'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2270206
+project-id = 221857
+
+[[x-prismlauncher-dependencies]]
+addonId = '55438'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '66672'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '223628'
+type = 'OPTIONAL'

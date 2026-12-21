@@ -1,0 +1,19 @@
+filename = 'Blur-MC1.7.10-1.0.1-2.jar'
+name = 'Blur'
+side = ''
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'Blur 1.0.1 (MC 1.7.10)'
+
+[download]
+hash = 'a13f8d0b8aa5543c74a5740117b7a5375def83dc'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2426965
+project-id = 268324

@@ -1,0 +1,19 @@
+filename = 'SmartTreeFelling-1.7.10-1.3.0.jar'
+name = 'Smart Tree Felling'
+side = ''
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = [ 'forge' ]
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'SmartTreeFelling-1.7.10-1.3.0.jar'
+
+[download]
+hash = '400698ca88cf502442f3a841dc7c51cf1ba819dd'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 7444161
+project-id = 1009896

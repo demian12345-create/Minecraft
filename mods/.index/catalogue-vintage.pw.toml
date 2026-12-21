@@ -1,0 +1,19 @@
+filename = 'catalogue-1.0.8-1.7.10.jar'
+name = 'Catalogue Vintage'
+side = 'client'
+x-prismlauncher-dependencies = []
+x-prismlauncher-loaders = [ 'forge' ]
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = '1.0.8-1.7.10'
+
+[download]
+hash = 'faf119f2b03714936894bce1e08adf05f82a69ab'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 8384975
+project-id = 1465746

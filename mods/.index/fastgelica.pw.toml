@@ -1,0 +1,26 @@
+filename = 'angelicafastcraftcompat-1.0.0.jar'
+name = 'Fastgelica'
+side = 'both'
+x-prismlauncher-loaders = [ 'forge' ]
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'Fastgelica 1.7.10 v1.0.0'
+
+[download]
+hash = 'd57fa3a4bf539f71d0f49c5801d0f201cedb1c70'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 8422558
+project-id = 1608312
+
+[[x-prismlauncher-dependencies]]
+addonId = '242677'
+type = 'REQUIRED'
+
+[[x-prismlauncher-dependencies]]
+addonId = '988067'
+type = 'REQUIRED'

@@ -1,0 +1,30 @@
+filename = 'excompressum-mc1.7.10-1.2.0.jar'
+name = 'Ex Compressum'
+side = ''
+x-prismlauncher-loaders = []
+x-prismlauncher-lock-update = true
+x-prismlauncher-mc-versions = [ '1.7.10' ]
+x-prismlauncher-release-type = 'Release'
+x-prismlauncher-version-number = 'excompressum-mc1.7.10-1.2.0.jar'
+
+[download]
+hash = 'fe01a6bd0fe4d600cddc93d3bfe37cae79dd2e12'
+hash-format = 'sha1'
+mode = 'metadata:curseforge'
+url = ''
+
+[update.curseforge]
+file-id = 2618788
+project-id = 241967
+
+[[x-prismlauncher-dependencies]]
+addonId = '253952'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '250662'
+type = 'OPTIONAL'
+
+[[x-prismlauncher-dependencies]]
+addonId = '274456'
+type = 'OPTIONAL'
