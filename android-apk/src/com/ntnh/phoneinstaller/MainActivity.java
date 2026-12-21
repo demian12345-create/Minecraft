@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         help.setTextColor(Color.rgb(160, 170, 185));
         help.setTextSize(13);
         TextView rendererWarn = new TextView(this);
-        rendererWarn.setText("ВАЖНО: рендерер меняй именно в настройках ВЕРСИИ NTNH Phone (не в глобальных — настройка версии перебивает глобальную), строка «OpenGL Implementation» → MobileGlues. GL4ES/Krypton не подойдут: Angelica требует OpenGL 3.3 core. Проверка: в логе запуска должно быть «Renderer: MobileGlues». VirGL в FCL не встроен — это скачиваемый плагин-рендерер. И в настройках версии впиши в «JVM аргументы»: -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — без этого Angelica уходит в StackOverflow (glFenceSync) на MobileGlues.");
+        rendererWarn.setText("ВАЖНО: рендерер меняй именно в настройках ВЕРСИИ NTNH Phone (не в глобальных — настройка версии перебивает глобальную), строка «OpenGL Implementation» → MobileGlues. GL4ES/Krypton не подойдут: Angelica требует OpenGL 3.3 core. Проверка: в логе запуска должно быть «Renderer: MobileGlues». VirGL в FCL не встроен — это скачиваемый плагин-рендерер. И в настройках версии впиши в «JVM аргументы» (НЕ в «Аргументы лаунчера» строкой выше!): -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — без этого Angelica уходит в StackOverflow (glFenceSync) на MobileGlues.");
         rendererWarn.setTextColor(Color.rgb(255, 190, 110));
         rendererWarn.setTextSize(14);
         root.addView(rendererWarn);

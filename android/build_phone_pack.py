@@ -431,7 +431,7 @@ def main():
    Замени его на реальный: Tailscale-IP компа друга + :25565, либо e4mc-домен (см. android/network.md).
    Tailscale должен быть включён до запуска игры.
 5) Настройки ВЕРСИИ (не глобальные!): OpenGL Implementation -> MobileGlues (GL4ES/Krypton не подходят — Angelica нужен GL 3.3 core; в логе должно быть Renderer: MobileGlues).
-   Обязательно: строка «JVM аргументы» -> впиши -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — иначе StackOverflow в GLSMBuffers.glFenceSync при запуске.
+   Обязательно: строка «JVM аргументы» (не «Аргументы лаунчера» строкой выше — это другое поле!) -> впиши -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — иначе StackOverflow в GLSMBuffers.glFenceSync при запуске. В логе должно быть Java argument:, не Minecraft argument:.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}

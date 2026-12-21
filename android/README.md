@@ -74,7 +74,10 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    `-Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service` (без кавычек; если там уже
    что-то есть — допиши в конец через пробел). Свойство читает `LWJGLServiceProvider` прямо из жара Angelica,
    LWJGL2Service ходит через LWJGL2-совместимый слой FCL (lwjglx) и круг рвётся. В новом логе аргумент
-   должен попасть в список `Java argument:`.
+   должен попасть в список `Java argument:`. ⚠️ Ловушка: строкой выше есть «Аргументы лаунчера» — это
+   ДРУГОЕ поле, туда `-D...` попадать нельзя (в логе окажется `Minecraft argument:` после `--height` и просто
+   проигнорируется — проверено логом Tecno 21:52, краш был тот же). Если вписал не туда — сотри из
+   «Аргументы лаунчера» и впиши в «JVM аргументы».
    Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
    не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 
