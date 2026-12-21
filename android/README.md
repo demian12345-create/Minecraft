@@ -95,7 +95,7 @@ backend выбирается OpenGL (LWJGL2)), но всплывал следу�
 не переписывает классы самого Celeritas (Angelica даунгрейдится JVM Downgrader-ом мимо его пайплайна),
 а настоящий `org.lwjglx.opengl.GLContext` null никогда не возвращает. Сборщик теперь заодно
 перевязывает `GLContext`/`ContextCapabilities` на lwjglx-варианты в классах
-`org/taumc/celeritas/lwjgl/lwjgl2/` (LWJGL2Service, LWJGL2DebugSupport).
+`org/taumc/celeritas/lwjgl/lwjgl2/` (LWJGL2Service, LWJGL2DebugSupport). Если инициализация провайдера всё равно падает, в jar встроена диагностика `NTNH-DIAG`: полный стек причины печатается в System.err и попадает в обычный лог (раньше его глушил BackendManager в debug).
 Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
    не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 

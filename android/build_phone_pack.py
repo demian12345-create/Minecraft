@@ -409,6 +409,216 @@ def patch_celeritas_glcontext_binding(jar_path):
     return changed_classes
 
 
+def _cp_parse(data):
+    """Парсит constant pool: [(tag, start, end, parsed)] с индексами 1..cnt-1 и смещение конца CP."""
+    cnt = struct.unpack(">H", data[8:10])[0]
+    o = 10
+    entries = {}
+    i = 1
+    while i < cnt:
+        start = o
+        tag = data[o]
+        o += 1
+        if tag == 1:
+            ln = struct.unpack(">H", data[o:o + 2])[0]
+            o += 2
+            entries[i] = (tag, start, o + ln, data[o:o + ln])
+            o += ln
+        elif tag in (7, 8, 16, 19, 20):
+            entries[i] = (tag, start, o + 2, struct.unpack(">H", data[o:o + 2])[0])
+            o += 2
+        elif tag in (9, 10, 11, 12, 17, 18):
+            entries[i] = (tag, start, o + 4, struct.unpack(">HH", data[o:o + 4]))
+            o += 4
+        elif tag == 15:
+            entries[i] = (tag, start, o + 3, (data[o], struct.unpack(">H", data[o + 1:o + 3])[0]))
+            o += 3
+        elif tag in (3, 4):
+            entries[i] = (tag, start, o + 4, data[o:o + 4])
+            o += 4
+        elif tag in (5, 6):
+            entries[i] = (tag, start, o + 8, data[o:o + 8])
+            o += 8
+            i += 1
+        else:
+            raise ValueError(f"bad CP tag {tag}")
+        i += 1
+    return cnt, entries, o
+
+
+def _find_construct_instance_code(data, cp, cnt, cp_end):
+    """Смещения внутри constructInstance: (attr_len_off, code_len_off, code_start, code_len, exc_type_off)."""
+    def U(x):
+        e = cp[x]
+        return e[3].decode("utf-8", "replace") if e and e[0] == 1 else None
+    o = cp_end + 6
+    ni = struct.unpack(">H", data[o:o + 2])[0]
+    o += 2 + 2 * ni
+
+    def skip_member(o, want_name=None):
+        acc, nidx, didx, acnt = struct.unpack(">HHHH", data[o:o + 8])
+        o += 8
+        found = None
+        for _ in range(acnt):
+            attr_len_off = o + 2
+            an, al = struct.unpack(">HI", data[o:o + 6])
+            o += 6
+            if want_name and U(nidx) == want_name and U(an) == "Code":
+                maxs, maxl, clen = struct.unpack(">HHI", data[o:o + 8])
+                exc_off = o + 8 + clen + 2
+                found = (attr_len_off, o + 4, o + 8, clen, exc_off + 6)
+            o += al
+        return o, found
+
+    nf = struct.unpack(">H", data[o:o + 2])[0]
+    o += 2
+    for _ in range(nf):
+        o, _ = skip_member(o)
+    nm = struct.unpack(">H", data[o:o + 2])[0]
+    o += 2
+    for _ in range(nm):
+        o, found = skip_member(o, "constructInstance")
+        if found:
+            return found
+    return None
+
+
+def patch_provider_diagnostic(jar_path):
+    """Диагностика инициализации LWJGLServiceProvider в Angelica jar.
+
+    constructInstance ловит только ReflectiveOperationException и превращает в
+    AssertionError; настоящая причина (ExceptionInInitializerError из Class.forName
+    или исключение create()) тонет в debug-логе BackendManager. Патч расширяет
+    перехват до Throwable и печатает полный стек в System.err с маркером NTNH-DIAG
+    прямо перед повторным выбросом — стек попадёт в обычный лог FCL.
+    Вставка только перед athrow в существующем обработчике: смещения и фреймы
+    до неё не меняются, max_stack не растёт. Возвращает число пропатченных классов.
+    """
+    patched_classes = 0
+    with zipfile.ZipFile(jar_path) as zin:
+        infos = zin.infolist()
+        changed = {}
+        for info in infos:
+            if not info.filename.endswith("celeritas/lwjgl/LWJGLServiceProvider.class"):
+                continue
+            data = zin.read(info.filename)
+            if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+                continue
+            cnt, cp, cp_end = _cp_parse(data)
+
+            def utf8_of(idx):
+                e = cp.get(idx)
+                return e[3] if e and e[0] == 1 else None
+
+            def find_utf8(text):
+                tb = text.encode("utf-8")
+                for idx, e in cp.items():
+                    if e[0] == 1 and e[3] == tb:
+                        return idx
+                return None
+
+            def find_class(name):
+                for idx, e in cp.items():
+                    if e[0] == 7 and utf8_of(e[3]) == name.encode("utf-8"):
+                        return idx
+                return None
+
+            # уже пропатчен? (в CP есть printStackTrace)
+            if find_utf8("printStackTrace") is not None:
+                continue
+            loc = _find_construct_instance_code(data, cp, cnt, cp_end)
+            if loc is None:
+                continue
+            attr_len_off, code_len_off, code_start, code_len, exc_type_off = loc
+            code = data[code_start:code_start + code_len]
+            if code_len < 2 or code[-1] != 0xBF:  # последний байт — athrow обработчика
+                continue
+
+            appended = bytearray()
+            next_idx = cnt
+
+            def add_entry(raw):
+                nonlocal next_idx
+                idx = next_idx
+                next_idx += 1
+                appended.extend(raw)
+                return idx
+
+            def ensure_utf8(text):
+                ex = find_utf8(text)
+                if ex is not None:
+                    return ex
+                tb = text.encode("utf-8")
+                return add_entry(b"\x01" + struct.pack(">H", len(tb)) + tb)
+
+            def ensure_class(name):
+                ex = find_class(name)
+                if ex is not None:
+                    return ex
+                return add_entry(b"\x07" + struct.pack(">H", ensure_utf8(name)))
+
+            def ensure_nat(name, desc):
+                ni, di = ensure_utf8(name), ensure_utf8(desc)
+                for idx, e in cp.items():
+                    if e[0] == 12 and e[3] == (ni, di):
+                        return idx
+                return add_entry(b"\x0c" + struct.pack(">HH", ni, di))
+
+            def ensure_ref(tag, cls_name, name, desc):
+                ci = ensure_class(cls_name)
+                ni = ensure_nat(name, desc)
+                for idx, e in cp.items():
+                    if e[0] == tag and e[3] == (ci, ni):
+                        return idx
+                return add_entry(bytes([tag]) + struct.pack(">HH", ci, ni))
+
+            throwable_idx = ensure_class("java/lang/Throwable")
+            err_field = ensure_ref(9, "java/lang/System", "err", "Ljava/io/PrintStream;")
+            pst_method = ensure_ref(10, "java/lang/Throwable", "printStackTrace", "(Ljava/io/PrintStream;)V")
+            println_method = ensure_ref(10, "java/io/PrintStream", "println", "(Ljava/lang/String;)V")
+            marker_utf8 = ensure_utf8("NTNH-DIAG provider init failed, cause:")
+            str_idx = None
+            for idx, e in cp.items():
+                if e[0] == 8 and e[3] == marker_utf8:
+                    str_idx = idx
+                    break
+            if str_idx is None:
+                str_idx = add_entry(b"\x08" + struct.pack(">H", marker_utf8))
+
+            insert = bytearray()
+            insert += b"\xb2" + struct.pack(">H", err_field)          # getstatic System.err
+            insert += b"\x13" + struct.pack(">H", str_idx)            # ldc_w marker
+            insert += b"\xb6" + struct.pack(">H", println_method)     # println(String)
+            insert += b"\x2b"                                         # aload_1 (пойманный Throwable)
+            insert += b"\xb2" + struct.pack(">H", err_field)          # getstatic System.err
+            insert += b"\xb6" + struct.pack(">H", pst_method)         # printStackTrace(PrintStream)
+
+            buf = bytearray(data)
+            # 1) catch_type -> Throwable (расширяем перехват)
+            buf[exc_type_off:exc_type_off + 2] = struct.pack(">H", throwable_idx)
+            # 2) длины Code attr и code_length += len(insert)
+            al = struct.unpack(">I", bytes(buf[attr_len_off:attr_len_off + 4]))[0]
+            buf[attr_len_off:attr_len_off + 4] = struct.pack(">I", al + len(insert))
+            cl = struct.unpack(">I", bytes(buf[code_len_off:code_len_off + 4]))[0]
+            buf[code_len_off:code_len_off + 4] = struct.pack(">I", cl + len(insert))
+            # 3) вставка перед athrow (последний байт кода)
+            athrow_off = code_start + code_len - 1
+            buf[athrow_off:athrow_off] = insert
+            # 4) дописываем новые CP-записи в конец пула, правим cp_count
+            buf[cp_end:cp_end] = appended
+            buf[8:10] = struct.pack(">H", next_idx)
+            changed[info.filename] = bytes(buf)
+            patched_classes += 1
+        if not changed:
+            return 0
+        tmp_path = jar_path + ".tmp-diag"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
+    os.replace(tmp_path, jar_path)
+    return patched_classes
+
+
 # ---------------------------------------------------------------------- main
 
 def detect_pack_version():
@@ -488,8 +698,10 @@ def main():
             try:
                 n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
                 n_bind = patch_celeritas_glcontext_binding(os.path.join(mods_dst, name))
+                n_diag = patch_provider_diagnostic(os.path.join(mods_dst, name))
                 note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов); "
-                     f"GLContext перепривязан на lwjglx в Celeritas-классах ({n_bind})")
+                     f"GLContext перепривязан на lwjglx в Celeritas-классах ({n_bind}); "
+                     f"диагностика провайдера NTNH-DIAG ({n_diag})")
             except Exception as e:
                 skipped.append(f"Angelica lwjglx-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
     note(f"mods: скопировано jar — {n_mods}")
