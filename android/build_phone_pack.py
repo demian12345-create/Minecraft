@@ -490,9 +490,14 @@ def patch_provider_diagnostic(jar_path):
     AssertionError; настоящая причина (ExceptionInInitializerError из Class.forName
     или исключение create()) тонет в debug-логе BackendManager. Патч расширяет
     перехват до Throwable и печатает полный стек в System.err с маркером NTNH-DIAG
-    прямо перед повторным выбросом — стек попадёт в обычный лог FCL.
-    Вставка только перед athrow в существующем обработчике: смещения и фреймы
-    до неё не меняются, max_stack не растёт. Возвращает число пропатченных классов.
+    в самом начале обработчика (сразу после astore_1), после чего выполнение
+    проваливается в оригинальный код (new AssertionError... athrow) — семантика
+    не меняется. Вставка в начале обработчика: handler_pc и фрейм на нём остаются
+    валидны, новых целей ветвления нет, пик стека (2) не превышает исходный
+    max_stack. Возвращает число пропатченных классов.
+
+    Первая версия патча вставляла печать перед финальным athrow — такой класс
+    даунгрейдер GTNHLib при теневом копировании jar терял (CNFE в рантайме).
     """
     patched_classes = 0
     with zipfile.ZipFile(jar_path) as zin:
@@ -532,6 +537,11 @@ def patch_provider_diagnostic(jar_path):
             attr_len_off, code_len_off, code_start, code_len, exc_type_off = loc
             code = data[code_start:code_start + code_len]
             if code_len < 2 or code[-1] != 0xBF:  # последний байт — athrow обработчика
+                continue
+            # handler_pc — за 2 байта до catch_type в exception table
+            handler_pc = struct.unpack(">H", data[exc_type_off - 2:exc_type_off])[0]
+            if handler_pc + 1 >= code_len or code[handler_pc] != 0x4C:
+                # ждём astore_1 в начале обработчика; иначе не трогаем класс
                 continue
 
             appended = bytearray()
@@ -601,9 +611,10 @@ def patch_provider_diagnostic(jar_path):
             buf[attr_len_off:attr_len_off + 4] = struct.pack(">I", al + len(insert))
             cl = struct.unpack(">I", bytes(buf[code_len_off:code_len_off + 4]))[0]
             buf[code_len_off:code_len_off + 4] = struct.pack(">I", cl + len(insert))
-            # 3) вставка перед athrow (последний байт кода)
-            athrow_off = code_start + code_len - 1
-            buf[athrow_off:athrow_off] = insert
+            # 3) вставка в начале обработчика, сразу после astore_1:
+            #    печать, затем провал в оригинальный new AssertionError... athrow
+            insert_off = code_start + handler_pc + 1
+            buf[insert_off:insert_off] = insert
             # 4) дописываем новые CP-записи в конец пула, правим cp_count
             buf[cp_end:cp_end] = appended
             buf[8:10] = struct.pack(">H", next_idx)
