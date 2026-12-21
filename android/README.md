@@ -44,7 +44,7 @@ python android/build_phone_pack.py             # телефонная (lite) в�
 1. Поставь APK с GitHub FCL-Team (ARM64-версия, если лаунчер предложит выбор).
 2. При первом запуске установи рантаймы → выбери **Java 8** (для 1.7.10 нужен именно он).
 3. Создай версию: **Minecraft 1.7.10 → Forge 10.13.4.1614**. В настройках версии:
-   рендерер **MobileGlues** (Angelica требует OpenGL 3.3 core: GL4ES и Krypton дают краш «Angelica requires an OpenGL 3.3 core profile» — проверено логом Tecno/Mali-G57; запасные варианты VirGL, потом Zink), разрешение **60%**, память — авто или 3–4 ГБ, аккаунт — локальный ник
+   рендерер **MobileGlues** (Angelica требует OpenGL 3.3 core: GL4ES и Krypton дают краш «Angelica requires an OpenGL 3.3 core profile» — проверено логом Tecno/Mali-G57; запасной вариант Zink), разрешение **60%**, память — авто или 3–4 ГБ, аккаунт — локальный ник
    (для LAN/e4mc лицензия не нужна; для онлайн-сервера с `online-mode=true` — Microsoft-аккаунт с Java).
 4. **Импорт пака, способ А (через FCL):** открой `NTNH-Phone-FCL.zip` в файловом менеджере → FCL предложит установить модпак → согласиться.
    **Способ Б (руками, надёжнее):** распакуй `NTNH-Phone.zip` в папку игры версии
@@ -55,8 +55,14 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    Чёрный экран дольше и дальше не идёт → понизь разрешение (по одному параметру за раз).
    ⚠️ Краш в логе «Angelica requires an OpenGL 3.3 core profile context» — это НЕ поломка сборки,
    а неподходящий рендерер: GL4ES (GLES2) и Krypton (отдаёт только GL 3.1) контекст 3.3 core не дают.
-   Лечится в настройках версии FCL: рендерер **MobileGlues** → если чёрный экран, **VirGL** → **Zink**.
-   Запасной хак последнего шанса: в `config/angelica-modules.cfg` поставить `S:glProfile=ES`.
+   Лечится в настройках версии FCL: рендерер **MobileGlues** → если чёрный экран, **Zink**.
+   ⚠️ Ловушка выбора: рендерер есть и в глобальных настройках, и отдельно у версии — работает **настройка версии**
+   (строка «OpenGL Implementation» на странице настроек версии NTNH Phone, группа Render). Сменил глобально,
+   а в логе всё ещё «Renderer: Krypton Wrapper» — значит, менял не там. После правильного выбора в шапке лога
+   должно быть `Renderer: MobileGlues`. VirGL в FCL 1.3.5.x не встроен — это скачиваемый плагин-рендерер
+   (кнопка установки в той же строке настроек), ставить его нужно только если MobileGlues не взлетит.
+   Запасной хак последнего шанса: в `config/angelica-modules.cfg` поставить `S:glProfile=ES`
+   (путь: `/storage/emulated/0/FCL/.minecraft/versions/NTNH Phone/config/angelica-modules.cfg`).
 
 ### Amethyst
 1. APK с GitHub AngelAuraMC, создай профиль 1.7.10 + Forge (автоустановщик в лаунчере).

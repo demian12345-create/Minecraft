@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         help.setTextColor(Color.rgb(160, 170, 185));
         help.setTextSize(13);
         TextView rendererWarn = new TextView(this);
-        rendererWarn.setText("ВАЖНО: в настройках версии FCL выбери рендерер MobileGlues (запасные VirGL/Zink). GL4ES и Krypton не подойдут — Angelica требует OpenGL 3.3 core, с ними краш при запуске.");
+        rendererWarn.setText("ВАЖНО: рендерер меняй именно в настройках ВЕРСИИ NTNH Phone (не в глобальных — настройка версии перебивает глобальную), строка «OpenGL Implementation» → MobileGlues. GL4ES/Krypton не подойдут: Angelica требует OpenGL 3.3 core. Проверка: в логе запуска должно быть «Renderer: MobileGlues». VirGL в FCL не встроен — это скачиваемый плагин-рендерер.");
         rendererWarn.setTextColor(Color.rgb(255, 190, 110));
         rendererWarn.setTextSize(14);
         root.addView(rendererWarn);

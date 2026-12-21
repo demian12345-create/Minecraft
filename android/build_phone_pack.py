@@ -419,7 +419,7 @@ def main():
 4) Сервер: адрес в списке серверов уже стоит — {args.server_address} («{args.server_name}»).
    Замени его на реальный: Tailscale-IP компа друга + :25565, либо e4mc-домен (см. android/network.md).
    Tailscale должен быть включён до запуска игры.
-5) Если краш про OpenGL 3.3 core / чёрный экран: рендерер только MobileGlues, запасные VirGL, потом Zink. GL4ES и Krypton этой сборке НЕ подходят.
+5) Если краш про OpenGL 3.3 core / чёрный экран: в настройках ВЕРСИИ (не глобальных!) строка OpenGL Implementation -> MobileGlues, запасной Zink. GL4ES и Krypton НЕ подходят. В логе должно быть Renderer: MobileGlues.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}
