@@ -11,3 +11,8 @@ usernamecache.json
 
 # --- Android phone pack (android/build_phone_pack.py) ---
 dist-phone/
+android-apk/build/
+android-apk/assets-src/
+android-apk/NTNH-Phone-Installer.apk
+*.keystore
+*.jks

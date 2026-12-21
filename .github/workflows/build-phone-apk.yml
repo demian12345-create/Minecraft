@@ -1,0 +1,91 @@
+name: Build NTNH Phone APK
+
+# Builds the one-file NTNH Phone installer APK:
+#   checkout (with LFS) -> phone pack zip -> download FCL -> javac/aapt2/d8/apksigner
+# Result: workflow artifact + rolling prerelease "phone-apk-latest" with the APK attached.
+# Manual rebuild anytime: Actions -> Build NTNH Phone APK -> Run workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/ec81e983-minecraft, main]
+    paths:
+      - "android-apk/**"
+      - "android/**"
+      - ".github/workflows/build-phone-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout (with Git LFS for HBM jar)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 1
+
+      - name: Verify HBM jar really pulled (not an LFS pointer)
+        run: |
+          f="mods/NTNH_HBM-NTM-.1.0.27_X5896_NTNH.jar"
+          size=$(stat -c%s "$f")
+          echo "HBM size: $size"
+          if [ "$size" -lt 100000000 ]; then
+            echo "::error::HBM jar is still an LFS pointer ($size bytes). Pack would be broken."
+            exit 1
+          fi
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK (platform 34 + build-tools 34)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      - name: Download latest Fold Craft Launcher (arm64 APK, unmodified)
+        run: |
+          mkdir -p android-apk/assets-src
+          url=$(gh api repos/FCL-Team/FoldCraftLauncher/releases/latest \
+            --jq '.assets[] | select(.name | test("arm64")) | .browser_download_url')
+          echo "FCL asset: $url"
+          curl -sL --retry 3 -o android-apk/assets-src/fcl.apk "$url"
+          ls -lh android-apk/assets-src/fcl.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Build phone pack payload (NTNH-Phone-FCL.zip)
+        run: python3 android/build_phone_pack.py
+
+      - name: Build + sign installer APK
+        run: bash android-apk/build.sh
+        env:
+          PACK_ZIP: ${{ github.workspace }}/dist-phone/NTNH-Phone-FCL.zip
+          FCL_APK: ${{ github.workspace }}/android-apk/assets-src/fcl.apk
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NTNH-Phone-Installer-apk
+          path: android-apk/NTNH-Phone-Installer.apk
+          retention-days: 30
+
+      - name: Publish to rolling release (phone-apk-latest)
+        run: |
+          TAG=phone-apk-latest
+          APK=android-apk/NTNH-Phone-Installer.apk
+          NOTES="NTNH Phone Installer — один APK: лаунчер FCL + сборка NTNH 2.16.0 (MC 1.7.10 Forge) внутри. Запусти APK, жми Шаг 1 и Шаг 2."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --prerelease --title "NTNH Phone Installer (APK)" --notes "$NOTES"
+          fi
+          gh release view "$TAG" --json url --jq .url
+        env:
+          GH_TOKEN: ${{ github.token }}
