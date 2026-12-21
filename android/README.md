@@ -96,11 +96,16 @@ backend выбирается OpenGL (LWJGL2)), но всплывал следу�
 а настоящий `org.lwjglx.opengl.GLContext` null никогда не возвращает. Сборщик теперь заодно
 перевязывает `GLContext`/`ContextCapabilities` на lwjglx-варианты в классах
 `org/taumc/celeritas/lwjgl/lwjgl2/` (LWJGL2Service, LWJGL2DebugSupport). Диагностика `NTNH-DIAG`
-(лог 23:33) показала: этого мало — `<clinit>` у `LWJGL2Service` падал на отсутствующем в рантайме
-FCL классе `org.lwjgl.opengl.KHRDebugCallback$Handler`. Сборщик теперь перепривязывает **все**
-ссылки `org/lwjgl/*` → `org/lwjglx/*` во всех lwjgl2-классах Celeritas (40 классов, base+versions/17).
-Диагностика `NTNH-DIAG` в jar оставлена как страховка: если провайдер всё равно упадёт, полный стек
-причины печатается в System.err и попадает в обычный лог (раньше его глушил BackendManager в debug).
+(логи 23:33/23:40) показала: этого мало — `<clinit>` у `LWJGL2Service` падал на отсутствующем в рантайме
+FCL классе `org.lwjgl.opengl.KHRDebugCallback$Handler` (в lwjqlx-совместимости FCL такого вложенного
+типа нет ни под каким именем; проверено по составу `app_runtime/lwjgl/3.3.3` из репозитория
+FoldCraftLauncher). Сборщик теперь: (1) перепривязывает **все** ссылки `org/lwjgl/*` → `org/lwjglx/*`
+во всех lwjgl2-классах Celeritas (40 классов, base+versions/17); (2) отключает `LWJGL2DebugSupport`
+в `LWJGL2Service` (поле = null, методы debug-колбэков — заглушки: класс не загружается вообще);
+(3) добавляет заглушки двух отсутствующих в lwjglx классов `APPLEVertexArrayObject`/`EXTGpuShader4`
+(нужны enum-пробам режимов в `create()`). Диагностика `NTNH-DIAG` в jar оставлена как страховка:
+если провайдер всё равно упадёт, полный стек причины печатается в System.err и попадает в обычный
+лог (раньше его глушил BackendManager в debug).
 Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
    не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 

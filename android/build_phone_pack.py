@@ -449,6 +449,250 @@ def patch_lwjgl2_prefix_rebind(jar_path):
     return changed_classes
 
 
+def patch_lwjgl2_debugsupport_neutralize(jar_path):
+    """Отключает LWJGL2DebugSupport в LWJGL2Service (base + versions/17).
+
+    NTNH-DIAG (лог p2cyv6m): после перепривязки на org.lwjglx.* провайдер всё
+    равно умирал — LWJGL2Service.<clinit> делает `new LWJGL2DebugSupport()`,
+    а верификация этого класса тянет org/lwjglx/opengl/KHRDebugCallback$Handler
+    (и семейство ARB/AMD), которого нет в рантайме FCL ни под каким именем:
+    в lwjgl3ify-совместимости KHRDebugCallback — сам интерфейс LWJGL3, без
+    вложенного $Handler, а `new` по интерфейсу верификатор не пропустит.
+    DebugSupport нужен только для GL-debug-колбэков (setupDebugCallback у
+    GLDebug); на телефоне они не работают в принципе. Поэтому:
+    1) в <clinit> `new LWJGL2DebugSupport; dup; invokespecial <init>` (7 байт)
+       заменяется на `aconst_null` + 6×nop — поле debugSupport = null, класс
+       DebugSupport никогда не загружается;
+    2) тела setupDebugCallback/disableDebugCallback заменяются на заглушки
+       (return 0 / return) — без ветвлений, StackMapTable не нужен, чтобы
+       null-поле никогда не вызывало NPE у вызывающих (GLDebug).
+    Возвращает число изменённых классов.
+    """
+    STUB_SETUP = b"\x03\xac"   # iconst_0; ireturn
+    STUB_DISABLE = b"\xb1"     # return
+    patched_classes = 0
+    with zipfile.ZipFile(jar_path) as zin:
+        infos = zin.infolist()
+        changed = {}
+        for info in infos:
+            if not info.filename.endswith("celeritas/lwjgl/lwjgl2/LWJGL2Service.class"):
+                continue
+            data = zin.read(info.filename)
+            if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+                continue
+            cnt, cp, cp_end = _cp_parse(data)
+
+            def utf8_of(idx):
+                e = cp.get(idx)
+                return e[3].decode("utf-8", "replace") if e and e[0] == 1 else None
+
+            def class_of(idx):
+                e = cp.get(idx)
+                if e and e[0] == 7:
+                    return utf8_of(e[3])
+                return None
+
+            def ref_of(idx):
+                e = cp.get(idx)
+                if e and e[0] in (9, 10, 11):
+                    clang = class_of(e[3][0])
+                    nat = cp.get(e[3][1])
+                    if nat and nat[0] == 12:
+                        return clang, utf8_of(nat[3][0]), utf8_of(nat[3][1])
+                return None
+
+            # ---- собрать все методы: (name, code_attr_len_off, code_body_off, code_off, code_len, max_locals)
+            o = cp_end + 6
+            ni = struct.unpack(">H", data[o:o + 2])[0]
+            o += 2 + 2 * ni
+
+            def skip_methods(o, collect=False):
+                n = struct.unpack(">H", data[o:o + 2])[0]
+                o += 2
+                found = []
+                for _ in range(n):
+                    acc, nidx, didx, acnt = struct.unpack(">HHHH", data[o:o + 8])
+                    o += 8
+                    for _ in range(acnt):
+                        an, al = struct.unpack(">HI", data[o:o + 6])
+                        if collect and utf8_of(an) == "Code":
+                            ms, ml, clen = struct.unpack(">HHI", data[o + 6:o + 14])
+                            found.append((utf8_of(nidx), o + 2, o + 6, o + 14, clen, ml))
+                        o += 6 + al
+                return o, found
+
+            o, _ = skip_methods(o)
+            o, methods = skip_methods(o, collect=True)
+            edits = []  # (start, end, replacement_bytes)
+            for mname, len_off, body_off, code_off, clen, ml in methods:
+                code = data[code_off:code_off + clen]
+                if mname == "<clinit>":
+                    # ищем `new LWJGL2DebugSupport; dup; invokespecial <init>` ровно 7 байт
+                    for k in range(0, len(code) - 6):
+                        if code[k] == 0xBB and code[k + 3] == 0x59 and code[k + 4] == 0xB7:
+                            ci = struct.unpack(">H", code[k + 1:k + 3])[0]
+                            mi = struct.unpack(">H", code[k + 5:k + 7])[0]
+                            if class_of(ci) == "org/taumc/celeritas/lwjgl/lwjgl2/LWJGL2DebugSupport":
+                                r = ref_of(mi)
+                                if r and r[0] == "org/taumc/celeritas/lwjgl/lwjgl2/LWJGL2DebugSupport" and r[1] == "<init>":
+                                    edits.append((code_off + k, code_off + k + 7, b"\x01" + b"\x00" * 6))
+                                    break
+                elif mname in ("setupDebugCallback", "disableDebugCallback"):
+                    stub = STUB_SETUP if mname == "setupDebugCallback" else STUB_DISABLE
+                    if code != stub:
+                        body = struct.pack(">HHI", 1, ml, len(stub)) + stub + struct.pack(">HH", 0, 0)
+                        orig_len = struct.unpack(">I", data[len_off:len_off + 4])[0]
+                        edits.append((len_off, body_off + orig_len,
+                                      struct.pack(">I", len(body)) + body))
+            if not edits:
+                continue
+            buf = bytearray(data)
+            for s, e, repl in sorted(edits, key=lambda x: x[0], reverse=True):
+                buf[s:e] = repl
+            changed[info.filename] = bytes(buf)
+            patched_classes += 1
+        if not changed:
+            return 0
+        tmp_path = jar_path + ".tmp-nosupport"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
+    os.replace(tmp_path, jar_path)
+    return patched_classes
+
+
+def _stub_class_bytes(internal_name, static_methods):
+    """Минимальный класс (major 52): публичный, конструктор по умолчанию,
+    заданные статические методы-заглушки (возвращают 0/null/ничего)."""
+    cp = []
+    index = {}
+
+    def add(raw):
+        if raw in index:
+            return index[raw]
+        cp.append(raw)
+        idx = len(cp)
+        index[raw] = idx
+        return idx
+
+    def utf8(s):
+        b = s.encode("utf-8")
+        return add(b"\x01" + struct.pack(">H", len(b)) + b)
+
+    def cls(name):
+        return add(b"\x07" + struct.pack(">H", utf8(name)))
+
+    def nat(n, d):
+        return add(b"\x0c" + struct.pack(">HH", utf8(n), utf8(d)))
+
+    def mref(cn, n, d):
+        return add(b"\x0a" + struct.pack(">HH", cls(cn), nat(n, d)))
+
+    def arg_locals(desc):
+        slots = 0
+        i = desc.index("(") + 1
+        while desc[i] != ")":
+            c = desc[i]
+            if c == "[":
+                while desc[i] == "[":
+                    i += 1
+                if desc[i] == "L":
+                    i = desc.index(";", i)
+                i += 1
+                slots += 1
+            elif c == "L":
+                i = desc.index(";", i) + 1
+                slots += 1
+            elif c in "JD":
+                i += 1
+                slots += 2
+            else:
+                i += 1
+                slots += 1
+        return slots
+
+    def default_body(desc):
+        ret = desc.rsplit(")", 1)[1]
+        if ret == "V":
+            return b"\xb1", 0
+        if ret in ("Z", "B", "C", "S", "I"):
+            return b"\x03\xac", 1
+        if ret == "J":
+            return b"\x09\xad", 2
+        if ret == "F":
+            return b"\x0b\xae", 1
+        if ret == "D":
+            return b"\x0e\xaf", 2
+        return b"\x01\xb0", 1
+
+    this_c = cls(internal_name)
+    super_c = cls("java/lang/Object")
+    code_i = utf8("Code")
+    obj_init = mref("java/lang/Object", "<init>", "()V")
+    meths = []
+    meths.append((0x0001, utf8("<init>"), utf8("()V"),
+                  b"\x2a\xb7" + struct.pack(">H", obj_init) + b"\xb1", 2, 1))
+    for n, d in static_methods:
+        body, ms = default_body(d)
+        meths.append((0x0009, utf8(n), utf8(d), body, ms, arg_locals(d)))
+    out = bytearray()
+    out += b"\xca\xfe\xba\xbe" + struct.pack(">HH", 0, 52)
+    out += struct.pack(">H", len(cp) + 1)
+    for e in cp:
+        out += e
+    out += struct.pack(">HHH", 0x0021, this_c, super_c)
+    out += struct.pack(">H", 0)  # interfaces
+    out += struct.pack(">H", 0)  # fields
+    out += struct.pack(">H", len(meths))
+    for acc, ni, di, body, ms, ml in meths:
+        code_attr = struct.pack(">HHI", ms, ml, len(body)) + body + struct.pack(">HH", 0, 0)
+        out += struct.pack(">HHHH", acc, ni, di, 1)
+        out += struct.pack(">HI", code_i, len(code_attr)) + code_attr
+    out += struct.pack(">H", 0)  # class attributes
+    return bytes(out)
+
+
+# Отсутствуют в рантайме FCL даже после перепривязки на org.lwjglx.* (проверено
+# по составу app_runtime/lwjgl/3.3.3 из репозитория FoldCraftLauncher): на них
+# ссылаются только enum-пробы режимов LWJGL2Service$VAOMode$3 /
+# $VertexAttribIMode$2, загружаемые при инициализации enum в create().
+# Заглушки с точными дескрипторами нужны лишь чтобы верификация этих классов
+# прошла; вызываться на Mali (CORE-режимы) не должны.
+LWJGLX_MISSING_STUBS = {
+    "org/lwjglx/opengl/APPLEVertexArrayObject.class": (
+        "org/lwjglx/opengl/APPLEVertexArrayObject",
+        [("glGenVertexArraysAPPLE", "()I"),
+         ("glDeleteVertexArraysAPPLE", "(I)V"),
+         ("glBindVertexArrayAPPLE", "(I)V")],
+    ),
+    "org/lwjglx/opengl/EXTGpuShader4.class": (
+        "org/lwjglx/opengl/EXTGpuShader4",
+        [("glVertexAttribIPointerEXT", "(IIIIJ)V")],
+    ),
+}
+
+
+def patch_lwjglx_missing_stubs(jar_path):
+    """Добавляет в Angelica jar заглушки org.lwjglx-классов, отсутствующих в FCL."""
+    with zipfile.ZipFile(jar_path) as zin:
+        existing = set(zin.namelist())
+        add = {name: _stub_class_bytes(internal, methods)
+               for name, (internal, methods) in LWJGLX_MISSING_STUBS.items()
+               if name not in existing}
+        if not add:
+            return 0
+        tmp_path = jar_path + ".tmp-stubs"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in zin.infolist():
+                zout.writestr(info, zin.read(info.filename))
+            for name, data in add.items():
+                zi = zipfile.ZipInfo(name)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zout.writestr(zi, data)
+    os.replace(tmp_path, jar_path)
+    return len(add)
+
+
 def _cp_parse(data):
     """Парсит constant pool: [(tag, start, end, parsed)] с индексами 1..cnt-1 и смещение конца CP."""
     cnt = struct.unpack(">H", data[8:10])[0]
@@ -827,10 +1071,14 @@ def main():
                 n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
                 n_bind = patch_celeritas_glcontext_binding(os.path.join(mods_dst, name))
                 n_prefix = patch_lwjgl2_prefix_rebind(os.path.join(mods_dst, name))
+                n_nosupport = patch_lwjgl2_debugsupport_neutralize(os.path.join(mods_dst, name))
+                n_stubs = patch_lwjglx_missing_stubs(os.path.join(mods_dst, name))
                 n_diag = patch_provider_diagnostic(os.path.join(mods_dst, name))
                 note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов); "
                      f"GLContext перепривязан на lwjglx в Celeritas-классах ({n_bind}); "
                      f"все org.lwjgl/* перепривязаны на org.lwjglx/* в lwjgl2-классах ({n_prefix} классов); "
+                     f"LWJGL2DebugSupport отключён (нет KHRDebugCallback в FCL) ({n_nosupport}); "
+                     f"заглушки отсутствующих org.lwjglx-классов ({n_stubs}); "
                      f"диагностика провайдера NTNH-DIAG ({n_diag})")
             except Exception as e:
                 skipped.append(f"Angelica lwjglx-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
