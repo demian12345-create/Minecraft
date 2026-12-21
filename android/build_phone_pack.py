@@ -317,13 +317,14 @@ def main():
     # который на MobileGlues падает в glGetActiveUniform (0 uniforms) — проверено логом
     # Tecno/Mali-G57 (21:33, MobileGlues 2.0.1dev): BLS splash thread -> StackOverflow.
     # Ванильный FontRenderer остаётся, текст рисуется как обычно, только без батчинга.
-    # glProfile=ES: с AUTO Angelica на MobileGlues уходит в бесконечную рекурсию
-    # GLSMBuffers.glFenceSync -> Lwjgl2 backend -> LWJGL3Service -> обратно
-    # (проверено логом Tecno/Mali-G57 21:41: звук уже запустился, падал BLS splash thread).
-    # ES-профиль = нативный GLES 3.2 контекст, этот делегационный круг не используется.
+    # glProfile НЕ трогаем: на устройстве (Tecno/Mali-G57, лог 21:47) ES дал тот же
+    # StackOverflow, что и AUTO — круг не в профиле контекста, а в делегации:
+    # Lwjgl2GLRenderBackend.fenceSync -> LWJGL3Service.glFenceSync, а его вызов
+    # GL32C.glFenceSync GLSMRedirector переписывает обратно в GLSMBuffers.glFenceSync.
+    # Лечится только форсированием LWJGL2Service через JVM-аргумент версии
+    # (-Dceleritas.lwjglService=...LWJGL2Service) — см. INSTALL.txt и android/README.md.
     mod_patches = [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY"),
-                   ("B:enableFontRenderer=true", "B:enableFontRenderer=false"),
-                   ("S:glProfile=AUTO", "S:glProfile=ES")]
+                   ("B:enableFontRenderer=true", "B:enableFontRenderer=false")]
     if args.profile in ("performance", "maxfps"):
         mod_patches += [("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
                         ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=16")]
@@ -429,7 +430,8 @@ def main():
 4) Сервер: адрес в списке серверов уже стоит — {args.server_address} («{args.server_name}»).
    Замени его на реальный: Tailscale-IP компа друга + :25565, либо e4mc-домен (см. android/network.md).
    Tailscale должен быть включён до запуска игры.
-5) Если краш про OpenGL 3.3 core / чёрный экран: в настройках ВЕРСИИ (не глобальных!) строка OpenGL Implementation -> MobileGlues, запасной Zink. GL4ES и Krypton НЕ подходят. В логе должно быть Renderer: MobileGlues.
+5) Настройки ВЕРСИИ (не глобальные!): OpenGL Implementation -> MobileGlues (GL4ES/Krypton не подходят — Angelica нужен GL 3.3 core; в логе должно быть Renderer: MobileGlues).
+   Обязательно: строка «JVM аргументы» -> впиши -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — иначе StackOverflow в GLSMBuffers.glFenceSync при запуске.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}

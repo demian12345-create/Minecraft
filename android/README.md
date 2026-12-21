@@ -66,11 +66,17 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    это батчер шрифтов Angelica не дружит с MobileGlues: в `config/angelica-modules.cfg` поставь
    `B:enableFontRenderer=false` (в телефонной сборке это уже сделано сборщиком).
    Если с MobileGlues игра доходит до «Sound engine started» и падает с
-   `StackOverflowError` в `GLSMBuffers.glFenceSync` (рекурсия через Lwjgl2 backend и LWJGL3Service) —
-   в `config/angelica-modules.cfg` поставь `S:glProfile=ES` вместо `AUTO` (телефонная сборка это уже делает).
-   Если и ES не взлетит — попробуй рендерер Zink в настройках версии.
-   Запасной хак последнего шанса: в `config/angelica-modules.cfg` поставить `S:glProfile=ES`
-   (путь: `/storage/emulated/0/FCL/.minecraft/versions/NTNH Phone/config/angelica-modules.cfg`).
+   `StackOverflowError` в `GLSMBuffers.glFenceSync` — это замкнутая делегация
+   `LWJGL3Service.glFenceSync` ↔ `Lwjgl2GLRenderBackend.fenceSync` ↔ `GLSMBuffers.glFenceSync`:
+   вызов `GL32C.glFenceSync` у LWJGL3Service переписывается обратно в GLSM. Профиль контекста
+   не при чём (проверено на Tecno/Mali-G57: `S:glProfile=ES` дал в точности тот же лог, что и `AUTO`).
+   Лечение: в настройках **версии** строка «JVM аргументы» →
+   `-Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service` (без кавычек; если там уже
+   что-то есть — допиши в конец через пробел). Свойство читает `LWJGLServiceProvider` прямо из жара Angelica,
+   LWJGL2Service ходит через LWJGL2-совместимый слой FCL (lwjglx) и круг рвётся. В новом логе аргумент
+   должен попасть в список `Java argument:`.
+   Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
+   не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 
 ### Amethyst
 1. APK с GitHub AngelAuraMC, создай профиль 1.7.10 + Forge (автоустановщик в лаунчере).

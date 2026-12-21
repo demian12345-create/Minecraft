@@ -23,7 +23,7 @@ Windows-DLL в корне исходной сборки (`OpenComputersMod-...-w
   мипмапы 4→**2**, частицы→decreased, GUI-scale→авто, fullscreen/touchscreen→**off**
   (клавиши `key_*` не трогаются — их эмулируют сенсорные кнопки лаунчера).
 - **Angelica**: `fontAAMode 2→0` (MSAA шрифтов дорог на мобильном GL), потоки чанков `0→2`,
-  `biome_blend_radius 3→1`. Сам Angelica/Celeritas оставляем — без него на мобильных рендерерах будет хуже. Дополнительно: `enableFontRenderer=false` в angelica-modules.cfg — батчер шрифтов Angelica компилирует fontFilter-шейдер, который на MobileGlues падает в glGetActiveUniform (проверено логом Tecno/Mali-G57); без батчинга текст рисует ванильный FontRenderer, визуально почти без разницы.
+  `biome_blend_radius 3→1`. Сам Angelica/Celeritas оставляем — без него на мобильных рендерерах будет хуже. Дополнительно: `enableFontRenderer=false` в angelica-modules.cfg — батчер шрифтов Angelica компилирует fontFilter-шейдер, который на MobileGlues падает в glGetActiveUniform (проверено логом Tecno/Mali-G57); без батчинга текст рисует ванильный FontRenderer, визуально почти без разницы. Туда же: `StackOverflowError` в `GLSMBuffers.glFenceSync` на MobileGlues — известный круг `LWJGL3Service` ↔ `Lwjgl2GLRenderBackend` (вызов `GL32C.glFenceSync` редиректор возвращает в GLSM); лечится JVM-аргументом версии `-Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service`, а не `glProfile=ES` (на устройстве ES не помог).
 - **DefaultServerList**: `useURL=false` + одна строка твоего сервера (иначе мод сам подтянет
   официальные NTNH-серверы и затрет твой).
 - **Lite-режим (по умолчанию)**: без CraftPresence, без `Galacticraft-Music.zip` (16 МБ),
