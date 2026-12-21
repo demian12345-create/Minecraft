@@ -409,6 +409,46 @@ def patch_celeritas_glcontext_binding(jar_path):
     return changed_classes
 
 
+def patch_lwjgl2_prefix_rebind(jar_path):
+    """Перепривязывает ВСЕ org/lwjgl/* в Celeritas LWJGL2-классах на org/lwjglx/*.
+
+    Диагностика NTNH-DIAG (лог QmIBHPz) показала настоящую причину смерти
+    провайдера: LWJGL2Service.<clinit> обращается к
+    org.lwjgl.opengl.KHRDebugCallback$Handler, которого в рантайме FCL нет —
+    ClassNotFoundException внутри <clinit>, ExceptionInInitializerError при
+    Class.forName в constructInstance. Классы пакета lwjgl2 помечены
+    @Lwjgl3Aware: lwjgl3ify их не переписывает, а на телефоне есть только
+    lwjglx-реализация LWJGL2-API (org.lwjglx.*). GLContext/ContextCapabilities
+    обобщены здесь на весь префикс org/lwjgl/ -> org/lwjglx/ (32 имени:
+    GL11..GL43, ARB*, EXT*, KHR*, BufferUtils, PointerBuffer и т.д.);
+    предыдущий bind-патч остаётся и отрабатывает первым (для уже
+    перевязанных org/lwjglx/ подстрока org/lwjgl/ не матчится — идемпотентно).
+    Возвращает число изменённых классов.
+    """
+    changed_classes = 0
+    with zipfile.ZipFile(jar_path) as zin:
+        infos = zin.infolist()
+        changed = {}
+        for info in infos:
+            if "org/taumc/celeritas/lwjgl/lwjgl2/" not in info.filename or not info.filename.endswith(".class"):
+                continue
+            data = zin.read(info.filename)
+            if b"org/lwjgl/" not in data:
+                continue
+            new_data, n = _rewrite_class_utf8(data, [("org/lwjgl/", "org/lwjglx/")])
+            if new_data is not None:
+                changed[info.filename] = new_data
+                changed_classes += 1
+        if not changed:
+            return 0
+        tmp_path = jar_path + ".tmp-prefix"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
+    os.replace(tmp_path, jar_path)
+    return changed_classes
+
+
 def _cp_parse(data):
     """Парсит constant pool: [(tag, start, end, parsed)] с индексами 1..cnt-1 и смещение конца CP."""
     cnt = struct.unpack(">H", data[8:10])[0]
@@ -786,9 +826,11 @@ def main():
             try:
                 n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
                 n_bind = patch_celeritas_glcontext_binding(os.path.join(mods_dst, name))
+                n_prefix = patch_lwjgl2_prefix_rebind(os.path.join(mods_dst, name))
                 n_diag = patch_provider_diagnostic(os.path.join(mods_dst, name))
                 note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов); "
                      f"GLContext перепривязан на lwjglx в Celeritas-классах ({n_bind}); "
+                     f"все org.lwjgl/* перепривязаны на org.lwjglx/* в lwjgl2-классах ({n_prefix} классов); "
                      f"диагностика провайдера NTNH-DIAG ({n_diag})")
             except Exception as e:
                 skipped.append(f"Angelica lwjglx-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
