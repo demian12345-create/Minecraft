@@ -31,17 +31,21 @@ echo "SDK=$SDK BT=$BT PLATFORM=$PLATFORM"
 echo "PACK_ZIP=$PACK_ZIP ($(du -h "$PACK_ZIP" | cut -f1))"
 
 # --- compile Java (framework only) ----------------------------------------------
+echo "== javac =="
 javac -source 8 -target 8 -nowarn -cp "$ANDROID_JAR" \
   -d "$BUILD/classes" src/com/ntnh/phoneinstaller/*.java
-"$BT/d8" --release --lib "$ANDROID_JAR" --output "$BUILD/dex" "$BUILD/classes"/com/ntnh/phoneinstaller/*.class
+echo "== d8 =="
+"$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$BUILD/dex" "$BUILD/classes"/com/ntnh/phoneinstaller/*.class
 
 # --- resources + base apk ---------------------------------------------------------
+echo "== aapt2 =="
 "$BT/aapt2" compile --dir res -o "$BUILD/res.zip"
 "$BT/aapt2" link -o "$BUILD/base.apk" -I "$ANDROID_JAR" \
   --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 \
   --auto-add-overlay "$BUILD/res.zip"
 
 # --- insert payload assets (STORED, so AssetManager.openFd works) -----------------
+echo "== payload insert =="
 python3 - "$BUILD/base.apk" "$BUILD/unsigned.apk" "$BUILD/dex/classes.dex" "$PACK_ZIP" "$FCL_APK" <<'PY'
 import sys, zipfile, os
 base, out, dex, pack, fcl = sys.argv[1:6]
@@ -63,6 +67,7 @@ with zipfile.ZipFile(base) as zin, zipfile.ZipFile(out, "w") as zout:
 PY
 
 # --- align + sign -------------------------------------------------------------------
+echo "== zipalign =="
 "$BT/zipalign" -p -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
 if [ -n "${KEYSTORE_PATH:-}" ]; then
   KS="$KEYSTORE_PATH"; KP="${KEYSTORE_PASS:-android}"; KA="${KEY_ALIAS:-ntnh}"
@@ -72,6 +77,7 @@ else
     -validity 10000 -storepass "$KP" -keypass "$KP" -dname "CN=NTNH Phone Installer, O=NTNH" >/dev/null 2>&1
   echo "generated fresh signing keystore in $KS (note: each build = new signature; uninstall old APK before updating)"
 fi
+echo "== sign =="
 "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$KP" --key-pass "pass:$KP" \
   --ks-key-alias "$KA" --out "NTNH-Phone-Installer.apk" "$BUILD/aligned.apk"
 "$BT/apksigner" verify --print-certs "NTNH-Phone-Installer.apk" | head -5

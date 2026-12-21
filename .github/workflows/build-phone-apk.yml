@@ -64,7 +64,26 @@ jobs:
         run: python3 android/build_phone_pack.py
 
       - name: Build + sign installer APK
-        run: bash android-apk/build.sh
+        run: |
+          set +e
+          bash android-apk/build.sh 2>&1 | tee build-apk.log
+          code=${PIPESTATUS[0]}
+          if [ ! -f android-apk/NTNH-Phone-Installer.apk ]; then exit 1; fi
+          exit $code
+
+      - name: Show build log tail on failure (visible in annotations)
+        if: failure()
+        run: |
+          echo "::error::BUILD LOG TAIL:"
+          tail -40 build-apk.log | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-apk-log
+          path: build-apk.log
+          retention-days: 7
         env:
           PACK_ZIP: ${{ github.workspace }}/dist-phone/NTNH-Phone-FCL.zip
           FCL_APK: ${{ github.workspace }}/android-apk/assets-src/fcl.apk
