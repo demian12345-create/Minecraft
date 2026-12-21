@@ -29,6 +29,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -145,6 +146,21 @@ def patch_text_file(path, replacements):
 
 
 # ---------------------------------------------------------------------- main
+
+def detect_pack_version():
+    """Версия пака читается из config/modpackversionchecker.cfg (S:version=...),
+    именно её сверяет сервер при входе. Хардкод врал: доки в репо остались от 2.15.0,
+    а сам пак — 2.16.0 (см. также config/txloader/forceload/mainmenu/version.txt)."""
+    cfg = os.path.join(ROOT, "config", "modpackversionchecker.cfg")
+    try:
+        m = re.search(r"S:version=([0-9][^\s]*)", open(cfg, encoding="utf-8", errors="ignore").read())
+        if m:
+            return m.group(1).strip()
+    except OSError:
+        pass
+    return "2.16.0"
+
+
 def main():
     ap = argparse.ArgumentParser(description="NTNH Phone pack builder")
     ap.add_argument("--full", action="store_true",
@@ -155,6 +171,8 @@ def main():
     ap.add_argument("--server-name", default="NTNH — сервер друга (Tailscale)",
                     help="имя сервера в списке")
     args = ap.parse_args()
+    pack_version = detect_pack_version()
+    log(f"Версия пака (из modpackversionchecker.cfg): {pack_version}")
 
     pack = os.path.join(args.out, "NTNH-Phone")
     report = []
@@ -326,7 +344,7 @@ def main():
         "manifestType": "minecraftModpack",
         "manifestVersion": 1,
         "name": "NTNH Phone",
-        "version": "2.15.0-phone1",
+        "version": pack_version + "-phone1",
         "author": "NTNH pack -> Android port",
         "overrides": "overrides",
         "files": [],
@@ -349,7 +367,7 @@ def main():
 
     # --- 9. отчёт ---------------------------------------------------------------
     total = sum(os.path.getsize(os.path.join(b, f)) for b, _d, fs in os.walk(pack) for f in fs)
-    lines = ["NTNH Phone — BUILD REPORT", "=" * 40, f"режим: {'full' if args.full else 'lite (телефон)'}",
+    lines = [f"NTNH Phone — BUILD REPORT (NTNH {pack_version})", "=" * 40, f"режим: {'full' if args.full else 'lite (телефон)'}",
              f"mods jar: {n_mods}", f"сервер в servers.dat: {args.server_address}",
              f"размер распаковано: {total/1048576:.1f} MB",
              f"NTNH-Phone.zip: {s1/1048576:.1f} MB", f"NTNH-Phone-FCL.zip: {s2/1048576:.1f} MB",

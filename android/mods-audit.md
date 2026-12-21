@@ -1,4 +1,4 @@
-# Аудит сборки NTNH 2.15.0 под Android (ARM64)
+# Аудит сборки NTNH 2.16.0 под Android (ARM64)
 
 Сборка: Minecraft **1.7.10**, Forge, 173 jar в `mods/` (+ NTNH_HBM из Git LFS, 146 МБ — в git он указатель,
 на ПК вытаскивается `git lfs pull`), `config/` 198 МБ (из них 161 МБ — `config/txloader/forceload` со звуками),
