@@ -19,8 +19,11 @@ rm -rf "$BUILD"
 mkdir -p "$BUILD/classes" "$BUILD/dex" assets-src
 
 # --- locate SDK pieces (highest versions available) -----------------------------
-BT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)"
-PLATFORM="$(ls -d "$SDK"/platforms/android-*/ | sort -V | tail -1)"
+# Prefer the exact stable versions CI installs; never pick *-beta1 preview platforms.
+if [ -x "$SDK/build-tools/34.0.0/aapt2" ]; then BT="$SDK/build-tools/34.0.0/";
+else BT="$(ls -d "$SDK"/build-tools/*/ | grep -v beta | sort -V | tail -1)"; fi
+if [ -f "$SDK/platforms/android-34/android.jar" ]; then PLATFORM="$SDK/platforms/android-34/";
+else PLATFORM="$(ls -d "$SDK"/platforms/android-*/ | grep -v beta | sort -V | tail -1)"; fi
 ANDROID_JAR="$PLATFORM/android.jar"
 for t in aapt2 d8 zipalign apksigner; do
   [ -x "$BT/$t" ] || { echo "ERROR: $BT/$t not found (install build-tools in \$SDK=$SDK)"; exit 1; }

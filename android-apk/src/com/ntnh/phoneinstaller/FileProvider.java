@@ -41,8 +41,9 @@ public class FileProvider extends ContentProvider {
             if (rel.length() > 0) rel.append(File.separator);
             rel.append(uri.getPathSegments().get(i));
         }
-        File base = new File(getContext().getCacheDir(), "cache").getCanonicalFile();
+        File base;
         try {
+            base = new File(getContext().getCacheDir(), "cache").getCanonicalFile();
             File f = new File(base, rel.toString()).getCanonicalFile();
             if (!f.getPath().startsWith(base.getPath())) throw new FileNotFoundException("Escapes cache");
             return f;
