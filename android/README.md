@@ -78,14 +78,19 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    ДРУГОЕ поле, туда `-D...` попадать нельзя (в логе окажется `Minecraft argument:` после `--height` и просто
    проигнорируется — проверено логом Tecno 21:52, краш был тот же). Если вписал не туда — сотри из
    «Аргументы лаунчера» и впиши в «JVM аргументы».
-   С этим аргументом круг рвётся (проверено: лог стал короче, GLSM инициализируется), но всплывает
-   следующий слой: `NoClassDefFoundError: Could not initialize class LWJGLServiceProvider` в
-   `ShaderLoader.useLegacyGlsl` — `LWJGL2Service.create()` требует текущий GL-контекст, а класс успели
-   "отравить" раньше, до контекста. Подозреваемый — отдельный поток BetterLoadingScreen с shared
-   контекстом (в его же конфиге написано: на Android shared context нет). Лечение: в
-   `config/Betterloadingscreen/betterloadingscreen.cfg` поставь `B:threadedRendering=false`
-   (в телефонной сборке сборщик это уже делает; сплеш тогда рисуется на главном потоке при смене прогресса).
-   Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
+   С этим аргументом круг рвётся (проверено на устройстве: лог стал короче, GLSM инициализируется,
+backend выбирается OpenGL (LWJGL2)), но всплывал следующий слой:
+`NoClassDefFoundError: Could not initialize class org.taumc.celeritas.lwjgl.LWJGLServiceProvider`
+в `ShaderLoader.useLegacyGlsl:41` (логи Tecno 22:09 и 22:15). Корень найден в исходниках lwjgl3ify:
+в FCL рантайм LWJGL2 подменён на lwjglx, где `org.lwjgl.Sys` — сгенерированная заглушка,
+и `Sys.is64Bit()` всегда бросает `UnsupportedOperationException`. Её вызывает `Pointer.<clinit>`
+(POINTER_SIZE) из LWJGL2Service, поэтому инициализация провайдера умирает на первом же доступе.
+Отдельный поток BetterLoadingScreen тут ни при чём (проверено: с `threadedRendering=false` краш
+байт-в-байт тот же). Лечение уже в сборке: сборщик при копировании Angelica заменяет вызовы
+`Sys.is64Bit()` в `celeritas/lwjgl/lwjgl2/memory/Pointer.class` на `iconst_1` (на arm64 всегда true).
+Если собираешь вручную из сырого жара — тот же патч надо применить самому, иначе игра будет
+падать на этом месте, что бы ты ни крутил в конфигах.
+Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —
    не причина, а BetterCrashes сам падает, пытаясь показать экран ошибки.
 
 ### Amethyst

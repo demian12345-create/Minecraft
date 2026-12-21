@@ -205,6 +205,103 @@ def patch_text_file(path, replacements):
     return n
 
 
+def _sys_is64bit_refs(data):
+    """Индексы Methodref на org/lwjgl/Sys.is64Bit()Z в constant pool .class файла."""
+    if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+        return []
+    o = 8
+    cnt = struct.unpack(">H", data[o:o + 2])[0]
+    o += 2
+    cp = [None] * cnt
+    i = 1
+    while i < cnt:
+        tag = data[o]
+        o += 1
+        if tag == 1:
+            ln = struct.unpack(">H", data[o:o + 2])[0]
+            o += 2
+            cp[i] = ("U", data[o:o + ln].decode("utf-8", "replace"))
+            o += ln
+        elif tag in (7, 8, 16, 19, 20):
+            cp[i] = ("R", tag, struct.unpack(">H", data[o:o + 2])[0])
+            o += 2
+        elif tag in (9, 10, 11, 12, 17, 18):
+            a, b = struct.unpack(">HH", data[o:o + 4])
+            o += 4
+            cp[i] = ("R2", tag, a, b)
+        elif tag == 15:
+            cp[i] = ("MH", data[o], struct.unpack(">H", data[o + 1:o + 3])[0])
+            o += 3
+        elif tag in (3, 4):
+            cp[i] = ("N", tag)
+            o += 4
+        elif tag in (5, 6):
+            cp[i] = ("L", tag)
+            o += 8
+            i += 1
+        else:
+            break
+        i += 1
+
+    def _u(x):
+        e = cp[x] if 0 <= x < len(cp) else None
+        return e[1] if e and e[0] == "U" else None
+
+    refs = []
+    for idx, e in enumerate(cp):
+        if e and e[0] == "R2" and e[1] == 10:
+            owner = _u(cp[e[2]][2]) if cp[e[2]] and cp[e[2]][0] == "R" else None
+            nat = cp[e[3]] if cp[e[3]] and cp[e[3]][0] == "R2" else None
+            if owner == "org/lwjgl/Sys" and nat and _u(nat[2]) == "is64Bit" and _u(nat[3]) == "()Z":
+                refs.append(idx)
+    return refs
+
+
+def patch_angelica_sys_stub(jar_path):
+    """Заменяет вызовы org.lwjgl.Sys.is64Bit() в Celeritas Pointer на iconst_1.
+
+    В FCL рантайме LWJGL2 подменён на lwjglx (lwjgl3ify): там org.lwjgl.Sys —
+    сгенерированная заглушка, is64Bit() бросает UnsupportedOperationException.
+    Pointer.<clinit> (POINTER_SIZE) вызывается при инициализации LWJGL2Service,
+    поэтому первый же доступ к LWJGLServiceProvider умирает с
+    NoClassDefFoundError: Could not initialize class ...LWJGLServiceProvider
+    (лог Tecno/Mali-G57 22:09 и 22:15, ShaderLoader.useLegacyGlsl:41).
+    На телефоне всегда 64 бита (arm64) -> iconst_1 + nop + nop, длина кода та же.
+    Возвращает число заменённых вызовов.
+    """
+    patched = 0
+    with zipfile.ZipFile(jar_path) as zin:
+        infos = zin.infolist()
+        changed = {}
+        for info in infos:
+            if not info.filename.endswith("celeritas/lwjgl/lwjgl2/memory/Pointer.class"):
+                continue
+            data = zin.read(info.filename)
+            refs = _sys_is64bit_refs(data)
+            if not refs:
+                continue
+            buf = bytearray(data)
+            for ref in refs:
+                pat = bytes([0xB8]) + struct.pack(">H", ref)  # invokestatic #ref
+                start = 0
+                while True:
+                    j = bytes(buf).find(pat, start)
+                    if j < 0:
+                        break
+                    buf[j:j + 3] = bytes([0x04, 0x00, 0x00])  # iconst_1; nop; nop
+                    patched += 1
+                    start = j + 3
+            changed[info.filename] = bytes(buf)
+        if not changed or patched == 0:
+            return 0
+        tmp_path = jar_path + ".tmp-patched"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
+    os.replace(tmp_path, jar_path)
+    return patched
+
+
 # ---------------------------------------------------------------------- main
 
 def detect_pack_version():
@@ -280,6 +377,12 @@ def main():
             continue
         shutil.copy2(src, os.path.join(mods_dst, name))
         n_mods += 1
+        if name.startswith("GTNH_angelica"):
+            try:
+                n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
+                note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов)")
+            except Exception as e:
+                skipped.append(f"Angelica Sys.is64Bit-патч НЕ применён ({e}) — запуск умрёт на LWJGLServiceProvider")
     note(f"mods: скопировано jar — {n_mods}")
 
     # --- 2. config -----------------------------------------------------------
@@ -438,7 +541,8 @@ def main():
    Tailscale должен быть включён до запуска игры.
 5) Настройки ВЕРСИИ (не глобальные!): OpenGL Implementation -> MobileGlues (GL4ES/Krypton не подходят — Angelica нужен GL 3.3 core; в логе должно быть Renderer: MobileGlues).
    Обязательно: строка «JVM аргументы» (не «Аргументы лаунчера» строкой выше — это другое поле!) -> впиши -Dceleritas.lwjglService=org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service — иначе StackOverflow в GLSMBuffers.glFenceSync при запуске. В логе должно быть Java argument:, не Minecraft argument:.
-   И в config/Betterloadingscreen/betterloadingscreen.cfg: B:threadedRendering=false (в сборке уже так; на Android shared GL-контекст не поддерживается — иначе NoClassDefFoundError на LWJGLServiceProvider).
+   И в config/Betterloadingscreen/betterloadingscreen.cfg: B:threadedRendering=false (в сборке уже выставлено: сплеш-поток без shared GL-контекста на телефоне не нужен).
+   Мод Angelica в этой сборке уже пропатчен под FCL (заглушка Sys.is64Bit в LWJGLX) — от тебя ничего не требуется.
 6) Первый запуск долгий (200+ модов): 5-15 минут чёрного экрана на слабых телефонах — это нормально.
 
 Состав: full={str(args.full).lower()}, профиль={args.profile}, сервер={args.server_address}
