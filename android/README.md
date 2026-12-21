@@ -65,6 +65,10 @@ python android/build_phone_pack.py             # телефонная (lite) в�
    `Failed to compile VERTEX shader for program fontFilter.vsh` / `glGetActiveUniform ... 0` —
    это батчер шрифтов Angelica не дружит с MobileGlues: в `config/angelica-modules.cfg` поставь
    `B:enableFontRenderer=false` (в телефонной сборке это уже сделано сборщиком).
+   Если с MobileGlues игра доходит до «Sound engine started» и падает с
+   `StackOverflowError` в `GLSMBuffers.glFenceSync` (рекурсия через Lwjgl2 backend и LWJGL3Service) —
+   в `config/angelica-modules.cfg` поставь `S:glProfile=ES` вместо `AUTO` (телефонная сборка это уже делает).
+   Если и ES не взлетит — попробуй рендерер Zink в настройках версии.
    Запасной хак последнего шанса: в `config/angelica-modules.cfg` поставить `S:glProfile=ES`
    (путь: `/storage/emulated/0/FCL/.minecraft/versions/NTNH Phone/config/angelica-modules.cfg`).
 

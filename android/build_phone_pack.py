@@ -317,8 +317,13 @@ def main():
     # который на MobileGlues падает в glGetActiveUniform (0 uniforms) — проверено логом
     # Tecno/Mali-G57 (21:33, MobileGlues 2.0.1dev): BLS splash thread -> StackOverflow.
     # Ванильный FontRenderer остаётся, текст рисуется как обычно, только без батчинга.
+    # glProfile=ES: с AUTO Angelica на MobileGlues уходит в бесконечную рекурсию
+    # GLSMBuffers.glFenceSync -> Lwjgl2 backend -> LWJGL3Service -> обратно
+    # (проверено логом Tecno/Mali-G57 21:41: звук уже запустился, падал BLS splash thread).
+    # ES-профиль = нативный GLES 3.2 контекст, этот делегационный круг не используется.
     mod_patches = [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY"),
-                   ("B:enableFontRenderer=true", "B:enableFontRenderer=false")]
+                   ("B:enableFontRenderer=true", "B:enableFontRenderer=false"),
+                   ("S:glProfile=AUTO", "S:glProfile=ES")]
     if args.profile in ("performance", "maxfps"):
         mod_patches += [("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
                         ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=16")]
