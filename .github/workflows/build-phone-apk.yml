@@ -112,13 +112,15 @@ jobs:
           APK=android-apk/NTNH-Phone-Installer.apk
           ANGELICA=dist-phone/NTNH-Phone/mods/GTNH_angelica-2.2.47.jar
           CURVY=dist-phone/NTNH-Phone/mods/curvy_pipes-1.7.10-1.15.12.jar
+          CONCHECK="dist-phone/NTNH-Phone/mods/Modpack Configuration Checker-1.7.10-v1.5.3.jar"
           test -f "$ANGELICA"
           test -f "$CURVY"
-          NOTES="NTNH Phone Installer — один APK: лаунчер FCL + сборка NTNH 2.16.0 (MC 1.7.10 Forge) внутри. Запусти APK, жми Шаг 1 и Шаг 2. Быстрые патчи без переустановки: GTNH_angelica-2.2.47.jar (13 МБ) и curvy_pipes-1.7.10-1.15.12.jar (2.7 МБ) из этого релиза замени одноимённые файлы в FCL/.minecraft/versions/NTNH Phone/mods/ — версию в лаунчере НЕ удалять, настройки MobileGlues/JVM сохранятся."
+          test -f "$CONCHECK"
+          NOTES="NTNH Phone Installer — один APK: лаунчер FCL + сборка NTNH 2.16.0 (MC 1.7.10 Forge) внутри. Запусти APK, жми Шаг 1 и Шаг 2. Быстрые патчи без переустановки: GTNH_angelica-2.2.47.jar (13 МБ), curvy_pipes-1.7.10-1.15.12.jar (2.7 МБ) и Modpack Configuration Checker-1.7.10-v1.5.3.jar из этого релиза замени одноимённые файлы в FCL/.minecraft/versions/NTNH Phone/mods/ — версию в лаунчере НЕ удалять, настройки MobileGlues/JVM сохранятся."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$ANGELICA" "$CURVY" --clobber
+            gh release upload "$TAG" "$APK" "$ANGELICA" "$CURVY" "$CONCHECK" --clobber
           else
-            gh release create "$TAG" "$APK" "$ANGELICA" "$CURVY" --prerelease --title "NTNH Phone Installer (APK)" --notes "$NOTES"
+            gh release create "$TAG" "$APK" "$ANGELICA" "$CURVY" "$CONCHECK" --prerelease --title "NTNH Phone Installer (APK)" --notes "$NOTES"
           fi
           gh release view "$TAG" --json url --jq .url
         env:

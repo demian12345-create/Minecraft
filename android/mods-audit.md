@@ -11,6 +11,7 @@
 | e4mc-retro | есть `lib...quiche_linux_aarch_64.so` | ✅ (нужен только хосту) |
 | Curvy Pipes | есть `NativeLoader-aarch64.so` | ✅ (с телефонным патчем: `NativeLoader` извлекает `.so` в `java.io.tmpdir` вместо `./natives` — Android запрещает dlopen с внешней памяти, `UnsatisfiedLinkError` ронял загрузку в PREINIT, лог KuWGBSK; плюс сама `.so` в jar оказалась glibc-сборкой с `DT_NEEDED libc.so.6` — Bionic её не грузит, патчер подменяет запись на Android-пересборку из `android/native/shim.c`, лог 7fbsQAY) |
 | GuideNH (JNA) | есть `linux-aarch64/libjnidispatch.so` | ✅ |
+| Config Checker Mod (concheckrmd) | нет | ✅ (с телефонным патчем: модальные Swing-диалоги о нехватке RAM в `preInit` заглушены — на Android `JOptionPane` не виден/не нажимается, игра висела на 18% загрузки, лог fml-client-latest) |
 | MineMoticon | есть `natives/linux-arm64/libfreetype-jni.so` | ✅ |
 | CraftPresence | junixsocket: только amd64-Linux + aarch64-Mac | ❌ **выключен в телефонной сборке** (Discord RPC на телефоне не нужен) |
 | Opis (mapless) | только x86_64 epoll `.so` | ⚠️ первый подозреваемый при краше натива; отключается первым делом |

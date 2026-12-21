@@ -776,6 +776,53 @@ def _cp_ensure_strings(data, values):
     return bytes(out), result
 
 
+def patch_configchecker_dialogs(jar_path):
+    """Config Checker Mod (concheckrmd) на телефоне: в Main.preInit при
+    нехватке JVM-памяти относительно порогов из конфига (2048/3072 MB —
+    на телефоне FCL выделяет меньше) мод показывает МОДАЛЬНЫЙ Swing-диалог
+    JOptionPane.showMessageDialog и блокирует Client thread до нажатия OK
+    (при <2048 MB после OK ещё и exitJava). На Android Swing-окна нет —
+    диалог не виден и нажать нечего: игра висит на ~18% загрузки навсегда
+    (лог fml-client-latest, обрыв на 'Sending FMLPreInitializationEvent to
+    mod concheckrmd'). На десктопе пользователь жмёт OK и не замечает.
+
+    Глушим тела meetsrequiredram/meetsrecommendedram (диалоги RAM) +
+    displaycustommessage/launchwebpage (кастомный попап и браузер —
+    Desktop.browse на Android бросил бы RuntimeException вне catch).
+    Тела — чистый return, прямолинейно, StackMap не нужен.
+    Возвращает число изменённых методов. Идемпотентна.
+    """
+    TARGET = "com/matt_r__/ConfigChecker/Main.class"
+    METHODS = {"meetsrequiredram", "meetsrecommendedram",
+               "displaycustommessage", "launchwebpage"}
+    with zipfile.ZipFile(jar_path) as zin:
+        if TARGET not in zin.namelist():
+            return 0
+        data = zin.read(TARGET)
+        if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+            return 0
+        _entries, attrs = _class_code_attrs(data)
+        edits = []
+        for a in attrs:
+            if a[0] in METHODS:
+                edit = _code_attr_edit(a, b"\xb1", 1)   # return
+                if data[edit[0]:edit[1]] != edit[2]:
+                    edits.append(edit)
+        if not edits:
+            return 0
+        buf = bytearray(data)
+        for s, e, repl in sorted(edits, key=lambda x: x[0], reverse=True):
+            buf[s:e] = repl
+        data = bytes(buf)
+        infos = zin.infolist()
+        tmp_path = jar_path + ".tmp-concheck"
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                zout.writestr(info, data if info.filename == TARGET else zin.read(info.filename))
+    os.replace(tmp_path, jar_path)
+    return len(edits)
+
+
 def patch_curvypipes_native_loader(jar_path):
     """Curvy Pipes на телефоне: собственный NativeLoader извлекает
     NativeLoader-aarch64.so в ./natives (каталог версии на внешней памяти)
@@ -1581,6 +1628,14 @@ def main():
                      f"(UnsatisfiedLinkError, FML fatal в PREINIT)")
             except Exception as e:
                 skipped.append(f"Curvy Pipes патч НЕ применён ({e})")
+        if "Configuration Checker" in name:
+            try:
+                n_cc = patch_configchecker_dialogs(os.path.join(mods_dst, name))
+                note(f"Config Checker {name}: Swing-диалоги о нехватке RAM заглушены ({n_cc}) — "
+                     f"на Android модальный JOptionPane не виден и не нажимается, "
+                     f"игра висела в PREINIT (лог fml-client-latest)")
+            except Exception as e:
+                skipped.append(f"Config Checker патч НЕ применён ({e})")
     note(f"mods: скопировано jar — {n_mods}")
 
     # --- 2. config -----------------------------------------------------------
