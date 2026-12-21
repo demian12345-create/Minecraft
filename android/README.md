@@ -93,9 +93,9 @@ backend выбирается OpenGL (LWJGL2)), но всплывал следу�
 Проверка на устройстве (лог 22:47) показала, что одного Sys-патча мало: `GLContext.getCapabilities()`
 в `LWJGL2Service.create()` тоже бьётся в заглушку `org.lwjgl.opengl.GLContext` — трансформер lwjgl3ify
 не переписывает классы самого Celeritas (Angelica даунгрейдится JVM Downgrader-ом мимо его пайплайна),
-а настоящий `org.lwjglx.opengl.GLContext` null никогда не возвращает. Сборщик теперь заодно
-перевязывает `GLContext`/`ContextCapabilities` на lwjglx-варианты в классах
-`org/taumc/celeritas/lwjgl/lwjgl2/` (LWJGL2Service, LWJGL2DebugSupport). Диагностика `NTNH-DIAG`
+а настоящий `org.lwjglx.opengl.GLContext` null никогда не возвращает. (Попытка перепривязки
+`GLContext`/`ContextCapabilities` на lwjglx-варианты оказалась неверным направлением — см. ниже.)
+Диагностика `NTNH-DIAG`
 (логи 23:33/23:40) показала: этого мало — `<clinit>` у `LWJGL2Service` падал на отсутствующем в рантайме
 FCL классе `org.lwjgl.opengl.KHRDebugCallback$Handler` (в lwjqlx-совместимости FCL такого вложенного
 типа нет ни под каким именем; проверено по составу `app_runtime/lwjgl/3.3.3` из репозитория
@@ -105,7 +105,27 @@ FoldCraftLauncher). Перепривязка на `org/lwjglx/*` оказала�
 ссылки lwjgl2-классов оставлены как есть. Сборщик теперь: (1) отключает `LWJGL2DebugSupport`
 в `LWJGL2Service` (поле = null, методы debug-колбэков — заглушки: класс не загружается вообще);
 (2) добавляет заглушки двух отсутствующих в FCL классов `org.lwjgl.opengl.APPLEVertexArrayObject`/
-`EXTGpuShader4` (нужны enum-пробам режимов в `create()`). Диагностика `NTNH-DIAG` в jar оставлена как страховка:
+`EXTGpuShader4` (нужны enum-пробам режимов в `create()`).
+Следующий слой (лог 00:03) оказался уже не про загрузку классов, а про сигнатуры методов: игра
+дошла до перезагрузки ресурсов и отрисовки экрана загрузки, но на первом же стриминговом draw
+упала с `NoSuchMethodError: org.lwjgl.opengl.GL32.glFenceSync(II)Lorg/lwjgl/opengl/GLSync;`
+(`LWJGL2Service.glFenceSync` ← `GlStreamingRing`). В LWJGL3 sync-методы `GL32` принимают/возвращают
+`long`, а LWJGL2-вариант с объектом `GLSync` в рантайме FCL отсутствует. Полная сверка на уровне
+членов всех классов LWJGL2-пути с jar'ами FCL (`app_runtime/lwjgl/3.3.3`) нашла целый пакет таких
+же расхождений, каждое из которых вылезло бы отдельным крашем позже. Все они лечатся одним патчем
+сборщика `patch_lwjgl2_lwjgl3_compat`: sync-методы `LWJGL2Service` заменены на безопасные заглушки
+(в этом бэкенде fence и так фактически «всегда готово»: `GlFence.isCompleted` смотрит
+`buffer[0]==1`, а хвост `glGetSynci` всегда пишет единицу); чтения отсутствующих в LWJGL3 полей
+`ContextCapabilities.OpenGL45` и `.GL_ARB_direct_state_access` заменены на `false` (DSA-пути
+Angelica не включатся); в `Lwjgl2GLRenderBackend` переименованы вызовы на LWJGL3-имена
+(`glTexParameterfv/iv`, `GL30.glGetInteger(II)I`→`glGetIntegeri`, `GL15.glGetQueryi`,
+`glGetQueryObjectuiv`, DSA `glTextureParameteriv`), `issueDrawElements` с `ByteBuffer` переписан
+на скалярный `glDrawElements(IIIJ)` с адресом из `MemoryUtil.memAddress`, методы debug-output
+нейтрализованы в `return 0` (классов KHR/ARB/AMD debug-callback в FCL нет, а зовёт их только
+`GLDebug`); ковариантные `PointerBuffer.flip()`/`position(I)` в memory-классах переписаны на
+`CustomBuffer`-версии LWJGL3; EXT-режим таймеров переименован в `glGetQueryObjectui64EXT`.
+Проверка сканом после патча: живых расхождений с классами FCL на LWJGL2-пути не осталось.
+Диагностика `NTNH-DIAG` в jar оставлена как страховка:
 если провайдер всё равно упадёт, полный стек причины печатается в System.err и попадает в обычный
 лог (раньше его глушил BackendManager в debug).
 Вторичный `NullPointerException` в `bettercrashes.GuiProblemScreen.getUnsupportedMods` после этого —

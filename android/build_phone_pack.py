@@ -547,6 +547,426 @@ def patch_lwjgl_missing_stubs(jar_path):
     return len(add)
 
 
+_OPCODE_OPERAND_LEN = {
+    0x10: 1, 0x11: 2, 0x12: 1, 0x13: 2, 0x14: 2,
+    0x15: 1, 0x16: 1, 0x17: 1, 0x18: 1, 0x19: 1,
+    0x36: 1, 0x37: 1, 0x38: 1, 0x39: 1, 0x3A: 1,
+    0x84: 2, 0x99: 2, 0x9A: 2, 0x9B: 2, 0x9C: 2, 0x9D: 2, 0x9E: 2, 0x9F: 2,
+    0xA0: 2, 0xA1: 2, 0xA2: 2, 0xA3: 2, 0xA4: 2, 0xA5: 2, 0xA6: 2, 0xA7: 2,
+    0xA8: 2, 0xA9: 1, 0xB2: 2, 0xB3: 2, 0xB4: 2, 0xB5: 2, 0xB6: 2, 0xB7: 2,
+    0xB8: 2, 0xB9: 4, 0xBA: 4, 0xBB: 2, 0xBC: 1, 0xBD: 2, 0xC0: 2, 0xC1: 2,
+    0xC5: 3, 0xC6: 2, 0xC7: 2, 0xC8: 4, 0xC9: 4,
+}
+
+
+def _code_instructions(code):
+    """Список (offset, opcode) для кода метода (tableswitch/lookupswitch/wide учитываются)."""
+    out = []
+    i, n = 0, len(code)
+    while 0 <= i < n:
+        op = code[i]
+        out.append((i, op))
+        if op == 0xAA:  # tableswitch: default, low, high, (high-low+1) сдвигов по 4 байта
+            pad = (4 - ((i + 1) & 3)) & 3
+            j = i + 1 + pad
+            if j + 12 > n:
+                break
+            lo, hi = struct.unpack(">ii", code[j + 4:j + 12])
+            if hi < lo:
+                break
+            i = j + 12 + 4 * (hi - lo + 1)
+        elif op == 0xAB:  # lookupswitch: default, npairs, npairs пар по 8 байт
+            pad = (4 - ((i + 1) & 3)) & 3
+            j = i + 1 + pad
+            if j + 8 > n:
+                break
+            npairs = struct.unpack(">i", code[j + 4:j + 8])[0]
+            if npairs < 0:
+                break
+            i = j + 8 + 8 * npairs
+        elif op == 0xC4:  # wide: subop + u2 index (+ u2 const для iinc)
+            if i + 1 >= n:
+                break
+            i += 6 if code[i + 1] == 0x84 else 4
+        else:
+            i += 1 + _OPCODE_OPERAND_LEN.get(op, 0)
+    return out
+
+
+def _cp_ensure_methodrefs(data, specs):
+    """Гарантирует наличие Methodref'ов specs [(owner,name,desc)] в CP класса,
+    дописывая недостающие записи в конец CP (индексы старых не меняются).
+    Возвращает (data, {spec: index}). Идемпотентно."""
+    cnt, entries, cp_end = _cp_parse(data)
+
+    def u8(i):
+        e = entries.get(i)
+        return e[3] if e and e[0] == 1 else None
+
+    def cname(i):
+        e = entries.get(i)
+        return u8(e[3]) if e and e[0] == 7 else None
+
+    utf8_map, class_map, nt_map, mr_map = {}, {}, {}, {}
+    for idx, (tag, s, e, p) in entries.items():
+        if tag == 1:
+            utf8_map.setdefault(p, idx)
+        elif tag == 7:
+            class_map.setdefault(u8(p), idx)
+        elif tag == 12:
+            nt_map.setdefault((u8(p[0]), u8(p[1])), idx)
+        elif tag == 10:
+            nt = entries.get(p[1])
+            if nt and nt[0] == 12:
+                mr_map.setdefault((cname(p[0]), u8(nt[3][0]), u8(nt[3][1])), idx)
+    raw = []
+    next_idx = cnt
+
+    def add(entry):
+        nonlocal next_idx
+        raw.append(entry)
+        i = next_idx
+        next_idx += 1
+        return i
+
+    def ensure_utf8(s):
+        b = s.encode("utf-8")
+        if b in utf8_map:
+            return utf8_map[b]
+        i = add(b"\x01" + struct.pack(">H", len(b)) + b)
+        utf8_map[b] = i
+        return i
+
+    def ensure_class(name):
+        key = name.encode("utf-8")
+        if key in class_map:
+            return class_map[key]
+        i = add(b"\x07" + struct.pack(">H", ensure_utf8(name)))
+        class_map[key] = i
+        return i
+
+    def ensure_nt(n, d):
+        key = (n.encode("utf-8"), d.encode("utf-8"))
+        if key in nt_map:
+            return nt_map[key]
+        i = add(b"\x0c" + struct.pack(">HH", ensure_utf8(n), ensure_utf8(d)))
+        nt_map[key] = i
+        return i
+
+    result = {}
+    for owner, name, desc in specs:
+        key = (owner.encode("utf-8"), name.encode("utf-8"), desc.encode("utf-8"))
+        if key in mr_map:
+            result[(owner, name, desc)] = mr_map[key]
+            continue
+        ci = ensure_class(owner)
+        ni = ensure_nt(name, desc)
+        i = add(b"\x0a" + struct.pack(">HH", ci, ni))
+        mr_map[key] = i
+        result[(owner, name, desc)] = i
+    if not raw:
+        return data, result
+    out = bytearray(data)
+    out[cp_end:cp_end] = b"".join(raw)
+    out[8:10] = struct.pack(">H", next_idx)
+    return bytes(out), result
+
+
+def _class_code_attrs(data):
+    """[(name, desc, len_off, maxs_off, max_locals, code_off, code_len, attr_end)]
+    для всех методов класса с Code-атрибутом."""
+    cnt, entries, cp_end = _cp_parse(data)
+
+    def u8(i):
+        e = entries.get(i)
+        return e[3].decode("utf-8", "replace") if e and e[0] == 1 else None
+
+    o = cp_end + 6
+    ni = struct.unpack(">H", data[o:o + 2])[0]
+    o += 2 + 2 * ni
+
+    def skip(o, collect):
+        n = struct.unpack(">H", data[o:o + 2])[0]
+        o += 2
+        found = []
+        for _ in range(n):
+            acc, nidx, didx, acnt = struct.unpack(">HHHH", data[o:o + 8])
+            o += 8
+            for _ in range(acnt):
+                an, al = struct.unpack(">HI", data[o:o + 6])
+                if collect and u8(an) == "Code":
+                    ms, ml, clen = struct.unpack(">HHI", data[o + 6:o + 14])
+                    found.append((u8(nidx), u8(didx), o + 2, o + 6, ml, o + 14, clen, o + 6 + al))
+                o += 6 + al
+        return o, found
+
+    o, _ = skip(o, False)
+    o, found = skip(o, True)
+    return entries, found
+
+
+def _code_attr_edit(attr, new_code, max_stack):
+    """Правка (start, end, replacement) полной замены Code-атрибута метода:
+    новый код без exception-таблицы и без StackMapTable (только для
+    прямолинейных тел без ветвлений — такой паттерн уже используется в
+    patch_lwjgl2_debugsupport_neutralize)."""
+    _n, _d, len_off, _ms, ml, _code_off, _clen, attr_end = attr
+    body = struct.pack(">HHI", max_stack, ml, len(new_code)) + new_code + struct.pack(">HH", 0, 0)
+    return (len_off, attr_end, struct.pack(">I", len(body)) + body)
+
+
+# Поля ContextCapabilities, которых нет у LWJGL3 в FCL (OpenGL45 и
+# GL_ARB_direct_state_access отсутствуют; есть только до OpenGL44).
+# Чтения подменяются на false: isOpenGLVersionSupported(4,5)=false и
+# GL_ARB_direct_state_access=false (DSA-пути Angelica не включатся и
+# не полезут в отсутствующие DSA-методы).
+_CAPS_FALSE_FIELDS = {("GL_ARB_direct_state_access", "Z"), ("OpenGL45", "Z")}
+
+
+def patch_lwjgl2_lwjgl3_compat(jar_path):
+    """Совместимость LWJGL2-пути Angelica (LWJGL2Service + Lwjgl2GLRenderBackend)
+    с LWJGL3-классами, которые реально лежат в рантайме FCL (org.lwjgl.*).
+
+    Лог uinUzfu: игра доходит до загрузки ресурсов — но как только
+    экран загрузки рисуется через GlStreamingRing, падает
+    NoSuchMethodError: GL32.glFenceSync(II)Lorg/lwjgl/opengl/GLSync;.
+    В LWJGL3 sync-методы GL32 принимают/возвращают long, а полных
+    сверок на уровне членов по всему jar нашлись ещё расхождения,
+    которые вылезли бы следующими крашами. Чиним пакетом (base + versions/17):
+
+    1) ContextCapabilities.OpenGL45 / .GL_ARB_direct_state_access: getfield
+       на эти поля заменяется на pop;iconst_0;nop (во всех классах).
+    2) LWJGL2Service sync-методы (glFenceSync/glClientWaitSync/glWaitSync/
+       glDeleteSync/glGetSynci) обращались к LWJGL2-объекту GLSync и к
+       отсутствующим сигнатурам GL32. В этом бэкенде sync и так фактически
+       «всегда готово» (GlFence.isCompleted смотрит buffer[0]==1, а хвост
+       glGetSynci всегда пишет 1), поэтому тела заменяются на безопасные
+       заглушки: fence=0, clientWait=GL_ALREADY_SIGNALED (0x911A),
+       getSynci=GL_SIGNALED (0x911B, хвост с put(0,1) сохранён как есть).
+       Никаких нативных вызовов — нет риска ни зависания в ожидании
+       никогда не сигналющегося объекта MobileGlues, ни NULL-параметров.
+    3) Lwjgl2GLRenderBackend: переименования методов LWJGL2->LWJGL3
+       (glTexParameter->glTexParameterfv/iv, GL30.glGetInteger(II)I->
+       glGetIntegeri, GL15.glGetQuery->glGetQueryi,
+       glGetQueryObjectu->glGetQueryObjectuiv) переписыванием операндов
+       invoke на новые Methodref (дописываются в CP);
+       issueDrawElements(mode,count,type,ByteBuffer) переписывается на
+       LWJGL3-скалярный glDrawElements(IIIJ) с адресом из
+       MemoryUtil.memAddress; setupDebugOutput/disableDebugOutput
+       нейтрализуются (return 0) — их вызывающий только GLDebug, а
+       KHR/ARB/AMD debug-callback классов в FCL нет.
+    4) TimerQuery EXT-режим: EXTTimerQuery.glGetQueryObjectuEXT(II)J ->
+       glGetQueryObjectui64EXT(II)J.
+    5) MemoryStack.pointers([J) и MemoryUtilities.memRealloc звали
+       PointerBuffer.flip()/position(I) с возвратом PointerBuffer; в
+       LWJGL3 таких дескрипторов нет (есть CustomBuffer-варианты).
+       В обоих местах результат сразу выбрасывается (pop), поэтому
+       вызов переписывается на CustomBuffer-версию — стек тот же.
+
+    Возвращает число изменённых классов. Идемпотентна.
+    """
+    GL11 = "org/lwjgl/opengl/GL11"
+    GL15 = "org/lwjgl/opengl/GL15"
+    GL30 = "org/lwjgl/opengl/GL30"
+    DSA = "org/lwjgl/opengl/ARBDirectStateAccess"
+    EXTQ = "org/lwjgl/opengl/EXTTimerQuery"
+    MEMUTIL = "org/lwjgl/system/MemoryUtil"
+    CBUF = "org/lwjgl/system/CustomBuffer"
+    PBUF = "org/lwjgl/PointerBuffer"
+    CAPS = "org/lwjgl/opengl/ContextCapabilities"
+
+    fv = (GL11, "glTexParameterfv", "(IILjava/nio/FloatBuffer;)V")
+    iv = (GL11, "glTexParameteriv", "(IILjava/nio/IntBuffer;)V")
+    gei = (GL30, "glGetIntegeri", "(II)I")
+    gqi = (GL15, "glGetQueryi", "(II)I")
+    gquv = (GL15, "glGetQueryObjectuiv", "(IILjava/nio/IntBuffer;)V")
+    draw_j = (GL11, "glDrawElements", "(IIIJ)V")
+    memaddr = (MEMUTIL, "memAddress", "(Ljava/nio/ByteBuffer;)J")
+    flip_cb = (CBUF, "flip", "()Lorg/lwjgl/system/CustomBuffer;")
+    pos_cb = (CBUF, "position", "(I)Lorg/lwjgl/system/CustomBuffer;")
+    tq64 = (EXTQ, "glGetQueryObjectui64EXT", "(II)J")
+
+    changed_classes = 0
+    with zipfile.ZipFile(jar_path) as zin:
+        infos = zin.infolist()
+        changed = {}
+        for info in infos:
+            fn = info.filename
+            if not fn.endswith(".class"):
+                continue
+            data = zin.read(fn)
+            if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+                continue
+            orig = data
+            is_service = fn.endswith("celeritas/lwjgl/lwjgl2/LWJGL2Service.class")
+            is_backend = fn.endswith("glsm/backend/Lwjgl2GLRenderBackend.class")
+            is_timer3 = fn.endswith("LWJGL2Service$TimerQueryMode$3.class")
+            is_mstack = fn.endswith("lwjgl2/memory/MemoryStack.class")
+            is_mutils = fn.endswith("lwjgl2/memory/MemoryUtilities.class")
+
+            specs = []
+            renames = []        # (old_spec, new_spec)
+            pop_renames = []    # только если следующая инструкция — pop
+            if is_backend:
+                tpiv = (DSA, "glTextureParameteriv", "(IILjava/nio/IntBuffer;)V")
+                specs = [fv, iv, gei, gqi, gquv, draw_j, memaddr, tpiv]
+                renames = [
+                    ((GL11, "glTexParameter", "(IILjava/nio/FloatBuffer;)V"), fv),
+                    ((GL11, "glTexParameter", "(IILjava/nio/IntBuffer;)V"), iv),
+                    ((GL30, "glGetInteger", "(II)I"), gei),
+                    ((GL15, "glGetQuery", "(II)I"), gqi),
+                    ((GL15, "glGetQueryObjectu", "(IILjava/nio/IntBuffer;)V"), gquv),
+                    # DSA-методы backend в норме недостижимы (caps DSA=false ->
+                    # DSAARB не создаётся), но переименовываем на всякий случай.
+                    ((DSA, "glTextureParameter", "(IILjava/nio/IntBuffer;)V"), tpiv),
+                ]
+            elif is_timer3:
+                specs = [tq64]
+                renames = [((EXTQ, "glGetQueryObjectuEXT", "(II)J"), tq64)]
+            elif is_mstack:
+                specs = [flip_cb]
+                pop_renames = [((PBUF, "flip", "()Lorg/lwjgl/PointerBuffer;"), flip_cb)]
+            elif is_mutils:
+                specs = [pos_cb]
+                pop_renames = [((PBUF, "position", "(I)Lorg/lwjgl/PointerBuffer;"), pos_cb)]
+
+            mr = {}
+            if specs:
+                data, mr = _cp_ensure_methodrefs(data, specs)
+            entries, attrs = _class_code_attrs(data)
+
+            def u8s(i):
+                e = entries.get(i)
+                return e[3].decode("utf-8", "replace") if e and e[0] == 1 else None
+
+            def cname(i):
+                e = entries.get(i)
+                return u8s(e[3]) if e and e[0] == 7 else None
+
+            def refspec(i):
+                e = entries.get(i)
+                if e and e[0] in (9, 10, 11):
+                    nt = entries.get(e[3][1])
+                    if nt and nt[0] == 12:
+                        return (cname(e[3][0]), u8s(nt[3][0]), u8s(nt[3][1]))
+                return None
+
+            def find_ref(owner, name, desc):
+                for idx in entries:
+                    if refspec(idx) == (owner, name, desc):
+                        return idx
+                return None
+
+            def find_attr(mname, mdesc):
+                for a in attrs:
+                    if a[0] == mname and a[1] == mdesc:
+                        return a
+                return None
+
+            def invk(spec):
+                return b"\xb8" + struct.pack(">H", mr[spec])
+
+            edits = []
+            replaced_ranges = []  # (start,end) тел, заменённых целиком
+
+            def add_body_replace(mname, mdesc, new_code, max_stack):
+                a = find_attr(mname, mdesc)
+                if a is None:
+                    return
+                edit = _code_attr_edit(a, new_code, max_stack)
+                if data[edit[0]:edit[1]] != edit[2]:
+                    edits.append(edit)
+                    replaced_ranges.append((edit[0], edit[1]))
+
+            def in_replaced(off):
+                return any(s <= off < e for s, e in replaced_ranges)
+
+            # ---- тела методов по типам классов ----
+            if is_service:
+                add_body_replace("glFenceSync", "(II)J", b"\x09\xad", 2)              # lconst_0; lreturn
+                add_body_replace("glClientWaitSync", "(JIJ)I", b"\x11\x91\x1a\xac", 1)  # sipush 0x911A; ireturn
+                add_body_replace("glWaitSync", "(JIJ)V", b"\xb1", 1)                    # return
+                add_body_replace("glDeleteSync", "(J)V", b"\xb1", 1)                    # return
+                # glGetSynci: только префикс до istore@15, хвост (put(0,1) + return)
+                # и его StackMap-кадры остаются как есть.
+                a = find_attr("glGetSynci", "(JILjava/nio/IntBuffer;)I")
+                if a is not None:
+                    code_off, clen = a[5], a[6]
+                    code = data[code_off:code_off + clen]
+                    if clen >= 33 and code[15] == 0x36 and code[16] == 0x05 \
+                            and not code.startswith(b"\x11\x91\x1b"):
+                        prefix = b"\x11\x91\x1b" + b"\x00" * 12  # sipush 0x911B (GL_SIGNALED); nop*12
+                        edits.append((code_off, code_off + 15, prefix))
+            elif is_backend:
+                draw_body = b"\x1b\x1c\x1d\x19\x04" + invk(memaddr) + invk(draw_j) + b"\xb1"
+                add_body_replace("issueDrawElements", "(IIILjava/nio/ByteBuffer;)V", draw_body, 5)
+                add_body_replace("setupDebugOutput",
+                                 "(Lcom/gtnewhorizons/angelica/glsm/backend/DebugMessageHandler;)I",
+                                 b"\x03\xac", 1)  # iconst_0; ireturn
+                add_body_replace("disableDebugOutput", "()I", b"\x03\xac", 1)
+
+            # ---- переименования вызовов (операнды invoke*) ----
+            def apply_renames(pairs, need_pop):
+                for old_spec, new_spec in pairs:
+                    old_idx = find_ref(*old_spec)
+                    new_idx = mr.get(new_spec)
+                    if old_idx is None or new_idx is None:
+                        continue
+                    new_op = struct.pack(">H", new_idx)
+                    for a in attrs:
+                        code_off, clen = a[5], a[6]
+                        if in_replaced(code_off):
+                            continue
+                        code = data[code_off:code_off + clen]
+                        ins = _code_instructions(code)
+                        for k, (off, op) in enumerate(ins):
+                            if op not in (0xB8, 0xB6, 0xB7, 0xB9) or off + 2 >= len(code):
+                                continue
+                            if struct.unpack(">H", code[off + 1:off + 3])[0] != old_idx:
+                                continue
+                            if need_pop and not (k + 1 < len(ins) and code[ins[k + 1][0]] == 0x57):
+                                continue
+                            edits.append((code_off + off + 1, code_off + off + 3, new_op))
+
+            apply_renames(renames, need_pop=False)
+            apply_renames(pop_renames, need_pop=True)
+
+            # ---- чтения отсутствующих полей caps -> false (все классы) ----
+            cap_idx = set()
+            for idx in entries:
+                rs = refspec(idx)
+                if rs and rs[0] == CAPS and (rs[1], rs[2]) in _CAPS_FALSE_FIELDS:
+                    cap_idx.add(idx)
+            if cap_idx:
+                for a in attrs:
+                    code_off, clen = a[5], a[6]
+                    if in_replaced(code_off):
+                        continue
+                    code = data[code_off:code_off + clen]
+                    for off, op in _code_instructions(code):
+                        if op not in (0xB4, 0xB2) or off + 2 >= len(code):
+                            continue
+                        if struct.unpack(">H", code[off + 1:off + 3])[0] in cap_idx:
+                            repl = b"\x57\x03\x00" if op == 0xB4 else b"\x03\x00\x00"
+                            edits.append((code_off + off, code_off + off + 3, repl))
+
+            if edits:
+                buf = bytearray(data)
+                for s, e, repl in sorted(edits, key=lambda x: x[0], reverse=True):
+                    buf[s:e] = repl
+                data = bytes(buf)
+            if data != orig:
+                changed[fn] = data
+                changed_classes += 1
+        if changed:
+            tmp_path = jar_path + ".tmp-compat"
+            with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+                for info in infos:
+                    zout.writestr(info, changed.get(info.filename, zin.read(info.filename)))
+            os.replace(tmp_path, jar_path)
+    return changed_classes
+
+
 def _cp_parse(data):
     """Парсит constant pool: [(tag, start, end, parsed)] с индексами 1..cnt-1 и смещение конца CP."""
     cnt = struct.unpack(">H", data[8:10])[0]
@@ -925,13 +1345,15 @@ def main():
                 n_patch = patch_angelica_sys_stub(os.path.join(mods_dst, name))
                 n_nosupport = patch_lwjgl2_debugsupport_neutralize(os.path.join(mods_dst, name))
                 n_stubs = patch_lwjgl_missing_stubs(os.path.join(mods_dst, name))
+                n_compat = patch_lwjgl2_lwjgl3_compat(os.path.join(mods_dst, name))
                 n_diag = patch_provider_diagnostic(os.path.join(mods_dst, name))
                 note(f"Angelica {name}: Sys.is64Bit-заглушка FCL заменена на iconst_1 ({n_patch} коллсайтов); "
                      f"LWJGL2DebugSupport отключён (нет KHRDebugCallback в FCL) ({n_nosupport}); "
                      f"заглушки отсутствующих org.lwjgl-классов ({n_stubs}); "
+                     f"LWJGL2->LWJGL3 совместимость sync/caps/backend ({n_compat} классов); "
                      f"диагностика провайдера NTNH-DIAG ({n_diag})")
             except Exception as e:
-                skipped.append(f"Angelica lwjglx-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
+                skipped.append(f"Angelica-патчи НЕ применены ({e}) — запуск умрёт на LWJGLServiceProvider")
     note(f"mods: скопировано jar — {n_mods}")
 
     # --- 2. config -----------------------------------------------------------
