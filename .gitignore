@@ -8,3 +8,6 @@ profile.json
 backups/ 
 XaeroWaypoints_BACKUP* 
 usernamecache.json
+
+# --- Android phone pack (android/build_phone_pack.py) ---
+dist-phone/

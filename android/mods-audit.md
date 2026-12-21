@@ -1,0 +1,52 @@
+# Аудит сборки NTNH 2.15.0 под Android (ARM64)
+
+Сборка: Minecraft **1.7.10**, Forge, 173 jar в `mods/` (+ NTNH_HBM из Git LFS, 146 МБ — в git он указатель,
+на ПК вытаскивается `git lfs pull`), `config/` 198 МБ (из них 161 МБ — `config/txloader/forceload` со звуками),
+ресурспаки 118 МБ. На телефоне всё это займёт ~750–800 МБ в распакованном виде — нужно ≥2 ГБ свободно.
+
+## Нативки (моды с .dll/.so внутри jar) — проверка по содержимому
+| Мод | Нативки внутри | Android ARM64 |
+|---|---|---|
+| OpenComputers (GTNH) | есть `libjnlua52/53/54-linux-aarch64.so` | ✅ заработает |
+| e4mc-retro | есть `lib...quiche_linux_aarch_64.so` | ✅ (нужен только хосту) |
+| Curvy Pipes | есть `NativeLoader-aarch64.so` | ✅ |
+| GuideNH (JNA) | есть `linux-aarch64/libjnidispatch.so` | ✅ |
+| MineMoticon | есть `natives/linux-arm64/libfreetype-jni.so` | ✅ |
+| CraftPresence | junixsocket: только amd64-Linux + aarch64-Mac | ❌ **выключен в телефонной сборке** (Discord RPC на телефоне не нужен) |
+| Opis (mapless) | только x86_64 epoll `.so` | ⚠️ первый подозреваемый при краше натива; отключается первым делом |
+
+Windows-DLL в корне исходной сборки (`OpenComputersMod-...-windows-x86_64.dll`, `natives/NativeLoader-x64.dll`)
+на Android бесполезны — в телефонный пак не копируются; jar'ы выше сами несут ARM-версии.
+
+## Что меняет сборщик (`build_phone_pack.py`) относительно ПК
+- **options.txt**: renderDistance 12→**7**, maxFps 160→**60**, графика **fast**, облака **off**,
+  мипмапы 4→**2**, частицы→decreased, GUI-scale→авто, fullscreen/touchscreen→**off**
+  (клавиши `key_*` не трогаются — их эмулируют сенсорные кнопки лаунчера).
+- **Angelica**: `fontAAMode 2→0` (MSAA шрифтов дорог на мобильном GL), потоки чанков `0→2`,
+  `biome_blend_radius 3→1`. Сам Angelica/Celeritas оставляем — без него на GL4ES будет хуже.
+- **DefaultServerList**: `useURL=false` + одна строка твоего сервера (иначе мод сам подтянет
+  официальные NTNH-серверы и затрет твой).
+- **Lite-режим (по умолчанию)**: без CraftPresence, без `Galacticraft-Music.zip` (16 МБ),
+  без ПК-шейдеров BSL/BountifulStars, без кэшей (`minemoticon/cache`, `*.cache`), без Xaero-данных ПК.
+  Полная копия как на ПК: `--full`.
+
+## Не трогаем специально
+- `config/txloader/**` (161 МБ звуков) и `config/betterquesting/**` (17 МБ квестов) — это контент пака.
+  Если на телефоне тесно: `Galacticraft-Music.zip` и ogg из txloader можно удалить руками — игра не упадёт,
+  пропадут только звуки меню/квестов.
+- Ресурспаки: в `options.txt` список `resourcePacks:[]` пустой (как на ПК) — NTNH-пак и так моды красит;
+  Guide Pack включится сам через GuideNH/first-join, остальные — по желанию в настройках.
+
+## Если крашится на телефоне — отключать в этом порядке (переименовать jar в `.jar.disabled`)
+1. `GTNH_Opis-1.5.0-mapless.jar` — нет ARM-нативки epoll.
+2. `CraftPresence-...` — уже выключен сборщиком; вернётся только с `--full`.
+3. `fastcraft-1.25.jar` + `angelicafastcraftcompat` — пара «FastCraft поверх Angelica» капризна на GL4ES;
+   на ПК работает, на другом рендерере может сыпать артефакты.
+4. `DynamicSurroundings`, `SoundFilters` — чистые Java, но тяжёлые по памяти; выключение даёт запас.
+5. Только потом смотреть рендерер (GL4ES → VirGL/Zink) и Java-аргументы в лаунчере.
+
+## Требования к телефону (честно)
+- Android 8+, **ARM64** (почти все современные), **6+ ГБ RAM** — рекомендуется;
+  4 ГБ заведут пак на минималках (рендер 50%, distance 5–6, RAM в лаунчере 2.5–3 ГБ), но ждать загрузку долго.
+- Первый запуск: 2–15 минут чёрного экрана — нормально для 173 модов на мобильном CPU. Не убийвай процесс раньше.
+- Шейдеры (BSL) не включены: на VirGL/Zink могут ожить на флагмане, на GL4ES — нет. Это осознанный компромисс.
