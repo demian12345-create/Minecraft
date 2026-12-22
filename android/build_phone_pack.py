@@ -33,6 +33,7 @@ import re
 import shutil
 import struct
 import sys
+import tempfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # корень репозитория
@@ -120,6 +121,28 @@ PROFILES = {
             "reducer": {"unfocused_volume": 0, "minimized_volume": 0}},
         "resolution": "40-50%",
     },
+    # lowend: слабые телефоны (3-4 ГБ RAM, бюджетные Adreno/Mali):
+    # дальность 4, без мипмапов и AO, тени сущностей off, потоки чанков = 2
+    # (на 4-ядерном CPU лишние потоки только дерутся за ресурсы и память).
+    "lowend": {
+        "options": {**_COMMON_OPTIONS,
+                    "renderDistance": "4",
+                    "maxFps": "260",
+                    "particles": "2",
+                    "mipmapLevels": "0",
+                    "ao": "0",
+                    "entityShadows": "false"},
+        "angelica": {
+            "quality": {"biome_blend_radius": 1, "biome_blend_mode": "FAST",
+                        "texture_filter_mode": "NONE",
+                        "mipmap_generation": "VANILLA"},
+            "advanced": {"multi_draw_mode": "DIRECT",
+                         "streaming_upload_strategy": "BUFFER_SUB_DATA"},
+            "performance": {"chunk_builder_threads": 2,
+                            "section_gated_tesr_culling": True},
+            "reducer": {"unfocused_volume": 0, "minimized_volume": 0}},
+        "resolution": "40%",
+    },
 }
 # Совместимость со старым именем (snapshot phone-options.txt и тесты импортируют PHONE_OPTIONS)
 PHONE_OPTIONS = PROFILES["balanced"]["options"]
@@ -203,6 +226,118 @@ def patch_text_file(path, replacements):
     if n:
         open(path, "w", encoding="utf-8").write(text)
     return n
+
+
+# --- LowEnd hotfix zip -------------------------------------------------------
+# Отдельный маленький архив с уже пропатченными конфигами для слабых телефонов
+# (3-4 ГБ RAM): накладывается поверх обычной установки заменой файлов в папке
+# версии, откатывается возвратом бэкапа конфигов. Моды (jar) НЕ трогаем —
+# отключение jar'ов сервер не простит (несовпадение списка модов).
+LOWEND_OPTIONS = PROFILES["lowend"]["options"]
+LOWEND_ANGELICA = PROFILES["lowend"]["angelica"]
+LOWEND_README = """NTNH LOWEND FIX — оптимизация для слабых телефонов (3-4 ГБ RAM)
+
+ЧТО ЭТО
+Набор конфигов поверх обычной телефонной сборки: графика выкручена в минимум
+(дальность 4, без мипмапов/AO/теней сущностей, эффекты DynamicSurroundings и
+звуковые фильтры выключены, Angelica в самом лёгком пресете). Моды НЕ трогаются.
+
+КАК ВКЛЮЧИТЬ
+1. Сделай бэкап: в папке версии (FCL/.minecraft/versions/NTNH Phone/)
+   переименуй папку config -> config-backup, а файл options.txt -> options.txt.bak
+2. Распакуй этот zip ВНУТРЬ папки версии с заменой файлов.
+3. В настройках версии FCL проверь три вещи:
+   - Рендерер: на телефонах с Adreno сравни MobileGlues и Zink в настройках
+     рендерера версии — оставь тот, что даст больше FPS в мире;
+     на Mali оставляй MobileGlues.
+   - Разрешение рендера: 40-50%.
+   - Память игре: 1536-1792 МБ (на 3-4 ГБ телефонах больше выделять нельзя —
+     Android начнёт убивать процесс).
+   - JVM-аргумент -Dceleritas.lwjglService=... не трогать!
+4. Запусти игру. Первый заход в мир прогружается дольше обычного — подожди.
+
+КАК ОТКАТИТЬ
+Удали папку config и options.txt из папки версии, верни config-backup -> config
+и options.txt.bak -> options.txt. Всё как было.
+
+ЧЕСТНО ПРО ОЖИДАНИЯ
+Ванильный Minecraft 60 FPS и NTNH (170+ модов, Angelica с OpenGL 3.3) —
+несравнимые нагрузки: 60 FPS от ваниллы здесь не будет. Этот набор убирает
+лишнюю работу с процессора и памяти; сколько даст конкретно на твоём
+телефоне — зависит от рендерера (пункт 3 выше важнее всего остального).
+"""
+
+
+def make_lowend_zip(out_path):
+    """Собирает NTNH-LowEnd-Fix.zip: только изменённые конфиги + options.txt
+    + README-LOWEND.txt (инструкция по включению/откату на самом устройстве).
+    Источник — репозиторные config/ (пристиновые), патчи = профиль lowend
+    (дублируют пары замен из основного прохода сборки — держать синхронно)."""
+    files = [
+        "config/angelica.cfg",
+        "config/angelica-options.json",
+        "config/angelica-modules.cfg",
+        "config/Betterloadingscreen/betterloadingscreen.cfg",
+        "config/dsurround/dsurround.cfg",
+        "config/soundfilters.cfg",
+        "config/blur.cfg",
+        "config/EntityRenderDistanceExtender.cfg",
+    ]
+    stage = tempfile.mkdtemp(prefix="ntnh-lowend-")
+    try:
+        for rel in files:
+            dst = os.path.join(stage, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(os.path.join(ROOT, rel), dst)
+        cfg = lambda rel: os.path.join(stage, rel)  # noqa: E731
+        patch_text_file(cfg("config/angelica.cfg"),
+                        [("I:fontAAMode=2", "I:fontAAMode=0")])
+        ao_path = cfg("config/angelica-options.json")
+        ao = json.load(open(ao_path, encoding="utf-8"))
+        for section, kv in LOWEND_ANGELICA.items():
+            ao.setdefault(section, {}).update(kv)
+        with open(ao_path, "w", encoding="utf-8") as fh:
+            json.dump(ao, fh, indent=2)
+        patch_text_file(cfg("config/angelica-modules.cfg"),
+                        [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY"),
+                         ("B:enableFontRenderer=true", "B:enableFontRenderer=false"),
+                         ("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
+                         ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=8")])
+        patch_text_file(cfg("config/Betterloadingscreen/betterloadingscreen.cfg"),
+                        [("B:threadedRendering=true", "B:threadedRendering=false")])
+        patch_text_file(cfg("config/dsurround/dsurround.cfg"),
+                        [("I:\"Particle Count Base\"=100", "I:\"Particle Count Base\"=30"),
+                         ("I:\"Special Effect Range\"=16", "I:\"Special Effect Range\"=10"),
+                         ("I:\"Number Normal Channels\"=28", "I:\"Number Normal Channels\"=16"),
+                         ('B:"Enable Biome Sounds"=true', 'B:"Enable Biome Sounds"=false'),
+                         ("B:Enabled=true", "B:Enabled=false"),
+                         ('B:"Elevation Haze"=true', 'B:"Elevation Haze"=false'),
+                         ("B:Footsteps=true", "B:Footsteps=false"),
+                         ('B:"Disable Weather Effects"=false', 'B:"Disable Weather Effects"=true')])
+        patch_text_file(cfg("config/soundfilters.cfg"),
+                        [('B:"Use Occluded Sounds (muting sounds behind solid walls)?"=true',
+                          'B:"Use Occluded Sounds (muting sounds behind solid walls)?"=false'),
+                         ('B:"Use Low Pass?"=true', 'B:"Use Low Pass?"=false'),
+                         ('B:"Use Reverb?"=true', 'B:"Use Reverb?"=false')])
+        patch_text_file(cfg("config/blur.cfg"),
+                        [("I:radius=6", "I:radius=1"), ("I:fadeTime=200", "I:fadeTime=0")])
+        patch_text_file(cfg("config/EntityRenderDistanceExtender.cfg"),
+                        [('S:"Extended Render Distance Multiplier"=1.5',
+                          'S:"Extended Render Distance Multiplier"=0.75')])
+        with open(os.path.join(stage, "options.txt"), "w", encoding="utf-8") as f:
+            f.write(patch_options(os.path.join(ROOT, "options.txt"), LOWEND_OPTIONS))
+        with open(os.path.join(stage, "README-LOWEND.txt"), "w", encoding="utf-8") as f:
+            f.write(LOWEND_README)
+        parent = os.path.dirname(os.path.abspath(out_path))
+        os.makedirs(parent, exist_ok=True)
+        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
+            for base, _dirs, names in os.walk(stage):
+                for fn in names:
+                    full = os.path.join(base, fn)
+                    z.write(full, os.path.relpath(full, stage))
+        return os.path.getsize(out_path)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def _sys_is64bit_refs(data):
@@ -1560,6 +1695,9 @@ def main():
                          "maxfps (дальность 4, без мипмапов, максимум FPS)")
     ap.add_argument("--server-name", default="NTNH — сервер друга (Tailscale)",
                     help="имя сервера в списке")
+    ap.add_argument("--lowend-zip", default=None,
+                    help="заодно собрать NTNH-LowEnd-Fix.zip по этому пути "
+                         "(конфиги для слабых телефонов, накатываются поверх установки)")
     args = ap.parse_args()
     pack_version = detect_pack_version()
     prof = PROFILES[args.profile]
@@ -1681,9 +1819,11 @@ def main():
     # (-Dceleritas.lwjglService=...LWJGL2Service) — см. INSTALL.txt и android/README.md.
     mod_patches = [("S:gpuCullingMode=COMPUTE", "S:gpuCullingMode=CPU_ONLY"),
                    ("B:enableFontRenderer=true", "B:enableFontRenderer=false")]
-    if args.profile in ("performance", "maxfps"):
+    if args.profile in ("performance", "maxfps", "lowend"):
         mod_patches += [("B:enablePanoramaBlurShader=true", "B:enablePanoramaBlurShader=false"),
-                        ("I:shadowTileEntityMaxDistance=32", "I:shadowTileEntityMaxDistance=16")]
+                        ("I:shadowTileEntityMaxDistance=32",
+                         "I:shadowTileEntityMaxDistance=8" if args.profile == "lowend"
+                         else "I:shadowTileEntityMaxDistance=16")]
     patch_text_file(os.path.join(cfg_dst, "angelica-modules.cfg"), mod_patches)
     # BetterLoadingScreen: threadedRendering рендерит сплеш в отдельном потоке с shared
     # GL-контекстом — сам конфиг мода предупреждает, что на Android shared context нет.
@@ -1702,23 +1842,23 @@ def main():
                          ("B:Footsteps=true", "B:Footsteps=false"),
                          ('B:"Disable Weather Effects"=false', 'B:"Disable Weather Effects"=true')]
     patch_text_file(os.path.join(cfg_dst, "dsurround", "dsurround.cfg"),
-                    ds_perf if args.profile in ("performance", "maxfps") else ds_base)
+                    ds_perf if args.profile in ("performance", "maxfps", "lowend") else ds_base)
     # SoundFilters: сам мод в своём конфиге предупреждает, что occlusion-фильтр может лагать.
     sf_base = [('B:"Use Occluded Sounds (muting sounds behind solid walls)?"=true',
                 'B:"Use Occluded Sounds (muting sounds behind solid walls)?"=false')]
     sf_perf = sf_base + [('B:"Use Low Pass?"=true', 'B:"Use Low Pass?"=false'),
                          ('B:"Use Reverb?"=true', 'B:"Use Reverb?"=false')]
     patch_text_file(os.path.join(cfg_dst, "soundfilters.cfg"),
-                    sf_perf if args.profile in ("performance", "maxfps") else sf_base)
+                    sf_perf if args.profile in ("performance", "maxfps", "lowend") else sf_base)
     # Blur (GUI-шейдер в паузе/меню): на мобильном GL каждый такой проход — боль.
     patch_text_file(os.path.join(cfg_dst, "blur.cfg"),
-                    [("I:radius=6", "I:radius=1" if args.profile in ("performance", "maxfps") else "I:radius=3")]
-                    + ([("I:fadeTime=200", "I:fadeTime=0")] if args.profile in ("performance", "maxfps") else []))
+                    [("I:radius=6", "I:radius=1" if args.profile in ("performance", "maxfps", "lowend") else "I:radius=3")]
+                    + ([("I:fadeTime=200", "I:fadeTime=0")] if args.profile in ("performance", "maxfps", "lowend") else []))
     # EntityRenderDistanceExtender: ПК-значение 1.5x гонит лишние сущности в рендер.
     patch_text_file(os.path.join(cfg_dst, "EntityRenderDistanceExtender.cfg"),
                     [('S:"Extended Render Distance Multiplier"=1.5',
                       'S:"Extended Render Distance Multiplier"=0.75'
-                      if args.profile in ("performance", "maxfps") else
+                      if args.profile in ("performance", "maxfps", "lowend") else
                       'S:"Extended Render Distance Multiplier"=1.0')])
     # DefaultServerList: на ПК useURL=true тянет официальные сервера NTNH —
     # на телефоне отключаем URL и ставим наш адрес, иначе список затрется.
@@ -1850,6 +1990,9 @@ def main():
                     z.writestr(zi, fh.read())
     s2 = os.path.getsize(zip2)
     note(f"zip: NTNH-Phone.zip {s1/1048576:.1f} MB | NTNH-Phone-FCL.zip {s2/1048576:.1f} MB")
+    if args.lowend_zip:
+        s3 = make_lowend_zip(args.lowend_zip)
+        note(f"lowend: {os.path.basename(args.lowend_zip)} {s3/1024:.0f} KB -> {args.lowend_zip}")
 
     # --- 9. отчёт ---------------------------------------------------------------
     total = sum(os.path.getsize(os.path.join(b, f)) for b, _d, fs in os.walk(pack) for f in fs)
